@@ -19,6 +19,7 @@ import organizationApplicationAdminRoutes from "./modules/organization_applicati
 import adminMediaRoutes from "./modules/admin_media/admin-media.routes";
 import gridCellAdminRoutes from "./modules/grid_cell/grid-cell-admin.routes";
 import riskSiteRoutes, { adminRiskSiteRouter } from "./modules/risk_site/risk-site.routes";
+import feedRoutes from "./modules/feed/feed.routes";
 import { errorHandler } from "./middleware/error.middleware";
 import {
   camelCaseRequestBody,
@@ -94,6 +95,7 @@ app.use(
 app.use("/api/v1/admin/media", adminMediaRoutes);
 app.use("/api/v1/admin/grid-cells", gridCellAdminRoutes);
 app.use("/api/v1/risk-sites", riskSiteRoutes);
+app.use("/api/v1/feed", feedRoutes);
 app.use("/api/v1/admin/risk-sites", adminRiskSiteRouter);
 app.use("/internal/v1", internalRoutes);
 

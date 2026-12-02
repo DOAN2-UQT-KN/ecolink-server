@@ -260,6 +260,13 @@ app.use(
 );
 
 app.use(
+  "/api/v1/feed",
+  gatewayProxy(INCIDENT_SERVICE_URL, {
+    proxyReqPathResolver: (req) => `/api/v1/feed${req.url}`,
+  }),
+);
+
+app.use(
   "/api/v1/risk-sites",
   gatewayProxy(INCIDENT_SERVICE_URL, {
     proxyReqPathResolver: (req) => `/api/v1/risk-sites${req.url}`,

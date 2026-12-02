@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "../../middleware/auth.middleware";
 import { campaignController } from "./campaign.controller";
+import { campaignThanksController } from "./campaign_thanks/campaign-thanks.controller";
 import { resultPhotoUpload } from "./campaign_shift_result/result-photo-upload.middleware";
 import { campaignSubmissionController } from "./campaign_submission/campaign_submission.controller";
 
@@ -101,6 +102,14 @@ router.put(
   authenticate,
   campaignController.adminReviewCampaignCompletion,
 );
+
+/**
+ * @route   PUT|DELETE /api/v1/campaigns/:id/thanks
+ * @desc    "Cảm ơn đội dọn" on a completed campaign (specs/019): one per user, no points; DELETE removes it
+ * @access  Private
+ */
+router.put("/:id/thanks", authenticate, ...campaignThanksController.thank);
+router.delete("/:id/thanks", authenticate, ...campaignThanksController.unthank);
 
 /**
  * @route   GET /api/v1/campaigns/:id/verification

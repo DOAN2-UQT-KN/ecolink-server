@@ -1,0 +1,242 @@
+[
+ {
+  "rank": 1,
+  "ward": "Phường An Phú Đông",
+  "lat": 10.897178,
+  "lng": 106.689215
+ },
+ {
+  "rank": 2,
+  "ward": "Phường Bình Tân",
+  "lat": 10.76213,
+  "lng": 106.583313
+ },
+ {
+  "rank": 3,
+  "ward": "Phường Lái Thiêu",
+  "lat": 10.901584,
+  "lng": 106.709821
+ },
+ {
+  "rank": 4,
+  "ward": "Phường Hiệp Bình",
+  "lat": 10.863113,
+  "lng": 106.718747
+ },
+ {
+  "rank": 5,
+  "ward": "Xã Nhà Bè",
+  "lat": 10.702614,
+  "lng": 106.724692
+ },
+ {
+  "rank": 6,
+  "ward": "Xã Bà Điểm",
+  "lat": 10.829876,
+  "lng": 106.595099
+ },
+ {
+  "rank": 7,
+  "ward": "Phường An Phú Đông",
+  "lat": 10.854225,
+  "lng": 106.69126
+ },
+ {
+  "rank": 8,
+  "ward": "Phường Tân Thới Hiệp",
+  "lat": 10.883939,
+  "lng": 106.629687
+ },
+ {
+  "rank": 9,
+  "ward": "Phường Long Trường",
+  "lat": 10.79495,
+  "lng": 106.782364
+ },
+ {
+  "rank": 10,
+  "ward": "Phường Phú Định",
+  "lat": 10.73024,
+  "lng": 106.631143
+ },
+ {
+  "rank": 11,
+  "ward": "Xã Tân Nhựt",
+  "lat": 10.701059,
+  "lng": 106.592136
+ },
+ {
+  "rank": 12,
+  "ward": "Phường Bình Hòa",
+  "lat": 10.869994,
+  "lng": 106.700494
+ },
+ {
+  "rank": 13,
+  "ward": "Phường Bình Hòa",
+  "lat": 10.899285,
+  "lng": 106.716668
+ },
+ {
+  "rank": 14,
+  "ward": "Phường Bình Đông",
+  "lat": 10.705426,
+  "lng": 106.621869
+ },
+ {
+  "rank": 15,
+  "ward": "Phường Đông Hưng Thuận",
+  "lat": 10.827545,
+  "lng": 106.608805
+ },
+ {
+  "rank": 16,
+  "ward": "Xã Tân Nhựt",
+  "lat": 10.712325,
+  "lng": 106.599051
+ },
+ {
+  "rank": 17,
+  "ward": "Phường Lái Thiêu",
+  "lat": 10.892569,
+  "lng": 106.705196
+ },
+ {
+  "rank": 18,
+  "ward": "Phường Bình Hưng Hòa",
+  "lat": 10.789122,
+  "lng": 106.6086
+ },
+ {
+  "rank": 19,
+  "ward": "Phường Tân Tạo",
+  "lat": 10.741788,
+  "lng": 106.583207
+ },
+ {
+  "rank": 20,
+  "ward": "Xã Hưng Long",
+  "lat": 10.657747,
+  "lng": 106.662746
+ },
+ {
+  "rank": 21,
+  "ward": "Phường Tam Bình",
+  "lat": 10.867581,
+  "lng": 106.727919
+ },
+ {
+  "rank": 22,
+  "ward": "Phường Phú Định",
+  "lat": 10.723483,
+  "lng": 106.626536
+ },
+ {
+  "rank": 23,
+  "ward": "Xã Tân Vĩnh Lộc",
+  "lat": 10.796091,
+  "lng": 106.57206
+ },
+ {
+  "rank": 24,
+  "ward": "Phường Bình Tân",
+  "lat": 10.757575,
+  "lng": 106.590146
+ },
+ {
+  "rank": 25,
+  "ward": "Phường Thới An",
+  "lat": 10.881433,
+  "lng": 106.675406
+ },
+ {
+  "rank": 26,
+  "ward": "Phường Tân Tạo",
+  "lat": 10.750817,
+  "lng": 106.585539
+ },
+ {
+  "rank": 27,
+  "ward": "Xã Tân Nhựt",
+  "lat": 10.730522,
+  "lng": 106.576291
+ },
+ {
+  "rank": 28,
+  "ward": "Phường Tân Sơn",
+  "lat": 10.827376,
+  "lng": 106.640812
+ },
+ {
+  "rank": 29,
+  "ward": "Phường Tam Bình",
+  "lat": 10.853996,
+  "lng": 106.732413
+ },
+ {
+  "rank": 30,
+  "ward": "Xã Bình Hưng",
+  "lat": 10.696242,
+  "lng": 106.649244
+ },
+ {
+  "rank": 31,
+  "ward": "Xã Đông Thạnh",
+  "lat": 10.908503,
+  "lng": 106.684705
+ },
+ {
+  "rank": 32,
+  "ward": "Phường An Lạc",
+  "lat": 10.72585,
+  "lng": 106.605979
+ },
+ {
+  "rank": 33,
+  "ward": "Phường An Phú Đông",
+  "lat": 10.87464,
+  "lng": 106.677655
+ },
+ {
+  "rank": 34,
+  "ward": "Phường Tây Thạnh",
+  "lat": 10.818432,
+  "lng": 106.622473
+ },
+ {
+  "rank": 35,
+  "ward": "Xã Bình Hưng",
+  "lat": 10.703106,
+  "lng": 106.633283
+ },
+ {
+  "rank": 36,
+  "ward": "Phường Phú Thuận",
+  "lat": 10.731892,
+  "lng": 106.743141
+ },
+ {
+  "rank": 37,
+  "ward": "Phường Lái Thiêu",
+  "lat": 10.897127,
+  "lng": 106.698362
+ },
+ {
+  "rank": 38,
+  "ward": "Phường Lái Thiêu",
+  "lat": 10.90618,
+  "lng": 106.696126
+ },
+ {
+  "rank": 39,
+  "ward": "Xã Bình Hưng",
+  "lat": 10.721054,
+  "lng": 106.65852
+ },
+ {
+  "rank": 40,
+  "ward": "Phường An Khánh",
+  "lat": 10.797509,
+  "lng": 106.729803
+ }
+]

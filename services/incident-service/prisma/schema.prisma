@@ -349,6 +349,7 @@ model Campaign {
   statusLogs                 CampaignStatusLog[]
   days                       CampaignDay[]
   shifts                     CampaignShift[]
+  thanks                     CampaignThanks[]
 
   @@index([status])
   @@index([createdBy])
@@ -1943,4 +1944,17 @@ model RiskSiteVote {
   @@index([siteKey, verdict])
   @@index([userId])
   @@map("risk_site_votes")
+}
+
+/// "Cảm ơn đội dọn" on a completed campaign (specs/019-newsfeed): one per user, no points.
+model CampaignThanks {
+  campaignId String   @map("campaign_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, userId])
+  @@index([userId])
+  @@map("campaign_thanks")
 }

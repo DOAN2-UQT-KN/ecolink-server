@@ -337,6 +337,11 @@ export const HTTP_STATUS = {
     "Only the campaign's creator, its managers or the organization's owners can do this",
     "CAMPAIGN_PERMISSION_DENIED",
   ),
+  CAMPAIGN_THANKS_NOT_ALLOWED: createStatus(
+    409,
+    "Only a completed campaign can be thanked",
+    "CAMPAIGN_THANKS_NOT_ALLOWED",
+  ),
   CAMPAIGN_INVALID: createStatus(
     400,
     "The campaign is missing information or breaks a rule",
