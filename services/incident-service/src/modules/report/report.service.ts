@@ -1,3 +1,4 @@
+import { defaultReportTitle } from "./default-report-title";
 import { reportRepository, ReportWithMediaFiles } from "./report.repository";
 import { toReportResponse, toDuplicateVerificationJson, embedDuplicateVerification, omitInactiveDuplicateGroups } from "./report.entity";
 import {
@@ -297,13 +298,17 @@ export class ReportService {
 
     await assertInServiceArea(prisma, request.latitude, request.longitude);
 
-    const userTitleVi = request.titleVi?.trim() || "";
-    const userTitleEn = request.titleEn?.trim() || "";
+    const fallbackTitle =
+      request.title?.trim() || request.titleVi?.trim() || request.titleEn?.trim()
+        ? null
+        : defaultReportTitle(input.category, request.detailAddress);
+    const userTitleVi = request.titleVi?.trim() || fallbackTitle?.vi || "";
+    const userTitleEn = request.titleEn?.trim() || fallbackTitle?.en || "";
     const userDescriptionVi = request.descriptionVi?.trim() || "";
     const userDescriptionEn = request.descriptionEn?.trim() || "";
 
     const sourceTitle =
-      userTitleVi || userTitleEn || request.title.trim();
+      userTitleVi || userTitleEn || (request.title ?? "").trim();
     const sourceDescription =
       userDescriptionVi ||
       userDescriptionEn ||
@@ -336,7 +341,7 @@ export class ReportService {
       const createdReport = await tx.report.create({
         data: {
           userId,
-          title: request.title,
+          title: request.title?.trim() || sourceTitle,
           // Translations are filled asynchronously; until the worker runs we
           // store the source text so the row never has empty placeholders.
           titleVi: userTitleVi || sourceTitle,
@@ -1423,6 +1428,17 @@ export class ReportService {
     const rows = await reportRepository.findAllToDo();
     const details = await this.reportsWithMediaToDetails(rows);
     return this.attachVotesToReports(details, viewerUserId);
+  }
+
+  /**
+   * Feed (specs/019): report rows → details with media, votes and "saved" for the viewer, in the
+   * same batched queries as search. Callers pass only rows the viewer may see.
+   */
+  async detailsForViewer(
+    rows: (ReportWithMediaFiles & { distance?: number })[],
+    viewerUserId: string,
+  ): Promise<ReportDetailResponse[]> {
+    return this.attachVotesToReports(await this.reportsWithMediaToDetails(rows), viewerUserId);
   }
 
   async searchReports(

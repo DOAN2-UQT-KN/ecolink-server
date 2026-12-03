@@ -176,6 +176,23 @@ interface Viewer {
   role?: string | null;
 }
 
+/** One open round as the feed shows it (no score, no weights). */
+export interface FeedRoundView {
+  campaignId: string;
+  campaignTitle: string;
+  verificationId: string;
+  meetingPointId: string;
+  windowEndsAt: Date;
+  pairs: Array<{ reportId: string; title: string | null; beforeUrls: string[]; afterUrls: string[] }>;
+  upCount: number;
+  downCount: number;
+  votes: Array<{ userId: string; value: VoteValueInput; createdAt: Date }>;
+  myVote: { value: VoteValueInput; note: string | null; photoUrl: string | null; flaggedReportIds: string[] } | null;
+  canVote: boolean;
+  cannotVoteReason: MeetingPointCannotVoteValue | null;
+  isReporter: boolean;
+}
+
 export function awaitingAdminReason(campaign: {
   completionAwaitingAdmin: boolean;
   completionRejectionCount: number;
@@ -360,17 +377,140 @@ export class CampaignVerificationService {
     campaign: Pick<CampaignWithReports, "id" | "organizationId" | "createdBy" | "campaignManagers">,
     userId: string,
   ): Promise<MeetingPointCannotVoteValue | null> {
-    if (campaign.campaignManagers.some((m) => m.userId === userId)) return MEETING_POINT_CANNOT_VOTE.CAMPAIGN_MANAGER;
-    const [member, attended] = await Promise.all([
-      prisma.organizationMember.findFirst({
-        where: { organizationId: campaign.organizationId, userId, deletedAt: null },
-        select: { userId: true },
-      }),
-      prisma.campaignShiftAttendance.count({ where: { campaignId: campaign.id, userId } }),
+    const blocks = await this.voterBlocks(userId, [
+      { ...campaign, managerIds: campaign.campaignManagers.map((m) => m.userId) },
     ]);
-    if (member || campaign.createdBy === userId) return MEETING_POINT_CANNOT_VOTE.ORG_MEMBER;
-    if (attended > 0) return MEETING_POINT_CANNOT_VOTE.VOLUNTEER;
-    return null;
+    return blocks.get(campaign.id) ?? null;
+  }
+
+  /**
+   * `voterBlock` for many campaigns at once (the feed): three queries whatever the count.
+   * Same order of reasons: manager, then member or creator, then volunteer who checked in.
+   */
+  async voterBlocks(
+    userId: string,
+    campaigns: Array<{ id: string; organizationId: string; createdBy: string | null; managerIds: string[] }>,
+  ): Promise<Map<string, MeetingPointCannotVoteValue | null>> {
+    const out = new Map<string, MeetingPointCannotVoteValue | null>();
+    if (campaigns.length === 0) return out;
+    const [members, attended] = await Promise.all([
+      prisma.organizationMember.findMany({
+        where: { userId, deletedAt: null, organizationId: { in: [...new Set(campaigns.map((c) => c.organizationId))] } },
+        select: { organizationId: true },
+      }),
+      prisma.campaignShiftAttendance.findMany({
+        where: { userId, campaignId: { in: campaigns.map((c) => c.id) } },
+        select: { campaignId: true },
+        distinct: ["campaignId"],
+      }),
+    ]);
+    const memberOf = new Set(members.map((m) => m.organizationId));
+    const attendedIn = new Set(attended.map((a) => a.campaignId));
+    for (const c of campaigns) {
+      let reason: MeetingPointCannotVoteValue | null = null;
+      if (c.managerIds.includes(userId)) reason = MEETING_POINT_CANNOT_VOTE.CAMPAIGN_MANAGER;
+      else if (memberOf.has(c.organizationId) || c.createdBy === userId) reason = MEETING_POINT_CANNOT_VOTE.ORG_MEMBER;
+      else if (attendedIn.has(c.id)) reason = MEETING_POINT_CANNOT_VOTE.VOLUNTEER;
+      out.set(c.id, reason);
+    }
+    return out;
+  }
+
+  /**
+   * Latest rounds still open for votes (the feed's `vote` posts): campaign waiting for completion,
+   * round voting or flagged before its window ends. Same rule as `isOpen` + `campaignOpen`.
+   */
+  async openRoundsForFeed(now = new Date()) {
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT DISTINCT ON (v.campaign_id, v.meeting_point_id) v.id, v.status, v.window_ends_at
+      FROM meeting_point_verifications v
+      JOIN campaigns c ON c.id = v.campaign_id
+      WHERE c.status = ${CampaignStatus.PENDING_COMPLETION} AND c.deleted_at IS NULL
+      ORDER BY v.campaign_id, v.meeting_point_id, v.round DESC`;
+    if (rows.length === 0) return [];
+    const latest = await prisma.meetingPointVerification.findMany({
+      where: { id: { in: rows.map((r) => r.id) } },
+      include: { meetingPoint: { select: { latitude: true, longitude: true, name: true, detailAddress: true } } },
+    });
+    return latest.filter((r) => this.isOpen(r, now));
+  }
+
+  /**
+   * The feed's view of open rounds, across campaigns, in a fixed number of queries (S5). No score
+   * and no weights: the feed is for anyone (spec 019 Q1 = A). Rounds must come from `openRounds`.
+   */
+  async feedRoundViews(
+    rounds: MeetingPointVerificationRow[],
+    userId: string,
+    now = new Date(),
+  ) {
+    if (rounds.length === 0) return new Map<string, FeedRoundView>();
+    const campaignIds = [...new Set(rounds.map((r) => r.campaignId))];
+    const [campaigns, votes] = await Promise.all([
+      prisma.campaign.findMany({
+        where: { id: { in: campaignIds } },
+        select: {
+          id: true,
+          title: true,
+          organizationId: true,
+          createdBy: true,
+          campaignManagers: { where: { deletedAt: null }, select: { userId: true } },
+        },
+      }),
+      prisma.meetingPointVote.findMany({
+        where: { verificationId: { in: rounds.map((r) => r.id) } },
+        orderBy: { createdAt: "asc" },
+        select: {
+          verificationId: true,
+          userId: true,
+          value: true,
+          note: true,
+          photoUrl: true,
+          flaggedReportIds: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+    const reportIds = [...new Set(rounds.flatMap((r) => layer1Of(r).map((e) => e.reportId)))];
+    const reports = reportIds.length
+      ? await prisma.report.findMany({ where: { id: { in: reportIds } }, select: { id: true, title: true } })
+      : [];
+    const blocks = await this.voterBlocks(
+      userId,
+      campaigns.map((c) => ({ ...c, managerIds: c.campaignManagers.map((m) => m.userId) })),
+    );
+    const campaignById = new Map(campaigns.map((c) => [c.id, c]));
+    const titleOf = new Map(reports.map((r) => [r.id, r.title]));
+    const out = new Map<string, FeedRoundView>();
+    for (const r of rounds) {
+      const own = votes.filter((v) => v.verificationId === r.id);
+      const mine = own.find((v) => v.userId === userId) ?? null;
+      const cannotVoteReason = !this.isOpen(r, now) ? MEETING_POINT_CANNOT_VOTE.CLOSED : (blocks.get(r.campaignId) ?? null);
+      const entries = layer1Of(r);
+      out.set(r.id, {
+        campaignId: r.campaignId,
+        campaignTitle: campaignById.get(r.campaignId)?.title ?? "",
+        verificationId: r.id,
+        meetingPointId: r.meetingPointId,
+        windowEndsAt: r.windowEndsAt,
+        pairs: entries.map((e) => ({
+          reportId: e.reportId,
+          title: titleOf.get(e.reportId) ?? null,
+          beforeUrls: e.beforeUrls ?? [],
+          afterUrls: e.afterUrls ?? [],
+        })),
+        upCount: own.filter((v) => v.value > 0).length,
+        downCount: own.filter((v) => v.value < 0).length,
+        votes: own.map((v) => ({ userId: v.userId, value: toValue(v.value), createdAt: v.createdAt })),
+        myVote: mine
+          ? { value: toValue(mine.value), note: mine.note, photoUrl: mine.photoUrl, flaggedReportIds: mine.flaggedReportIds }
+          : null,
+        canVote: cannotVoteReason == null,
+        cannotVoteReason,
+        isReporter: r.reporterIds.includes(userId),
+      });
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------------------

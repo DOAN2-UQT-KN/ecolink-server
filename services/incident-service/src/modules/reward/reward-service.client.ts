@@ -20,6 +20,15 @@ function toNumberOrNull(v: unknown): number | null {
   return null;
 }
 
+export interface RewardEarning {
+  type: string;
+  resourceId: string;
+  points: number;
+  createdAt: Date;
+  expiresAt: Date | null;
+  threshold: number | null;
+}
+
 export class RewardServiceClient {
   private readonly circuit: HttpCircuit;
 
@@ -95,6 +104,38 @@ export class RewardServiceClient {
       });
     } catch (e) {
       this.logCallFailure("getCampaignCompletionPoints", e);
+      return null;
+    }
+  }
+
+  /**
+   * The user's earning rows since `since` (feed milestones and "+x điểm xanh", specs/019 R7).
+   * `null` on any failure: the feed then shows neither, it never fails because of this.
+   */
+  async getEarnings(input: {
+    userId: string;
+    types: string[];
+    since: Date;
+    resourceIds?: string[];
+  }): Promise<RewardEarning[] | null> {
+    try {
+      return await this.circuit.run(async () => {
+        const { data } = await this.getClient().post<SuccessEnvelope<{ items?: unknown }>>(
+          "/internal/v1/users/earnings",
+          { ...input, since: input.since.toISOString() },
+        );
+        const items = Array.isArray(data?.data?.items) ? (data.data.items as Record<string, unknown>[]) : [];
+        return items.map((r) => ({
+          type: String(r.type ?? ""),
+          resourceId: String(r.resourceId ?? r.resource_id ?? ""),
+          points: toNumberOrNull(r.points) ?? 0,
+          createdAt: new Date(String(r.createdAt ?? r.created_at ?? "")),
+          expiresAt: r.expiresAt ?? r.expires_at ? new Date(String(r.expiresAt ?? r.expires_at)) : null,
+          threshold: toNumberOrNull(r.threshold),
+        }));
+      });
+    } catch (e) {
+      this.logCallFailure("getEarnings", e);
       return null;
     }
   }

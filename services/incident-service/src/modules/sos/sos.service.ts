@@ -80,9 +80,13 @@ const SUMMARY_INCLUDE = {
   responders: true,
   campaign: { select: { id: true, title: true, organizationId: true, createdBy: true } },
   shift: { select: { leaderUserId: true } },
+  meetingPoint: { select: { name: true } },
 } satisfies Prisma.SosInclude;
 
-type SummaryRow = Prisma.SosGetPayload<{ include: { responders: true } }> & { campaign: { title: string } };
+type SummaryRow = Prisma.SosGetPayload<{ include: { responders: true } }> & {
+  campaign: { title: string };
+  meetingPoint?: { name: string | null } | null;
+};
 type ReporterProfile = { name?: string | null; avatar?: string | null } | undefined;
 
 const isLive = (state: string) => (SOS_LIVE_STATES as string[]).includes(state);
@@ -177,6 +181,8 @@ function toSummary(
     myResponse:
       mine && ACTIVE_RESPONSES.includes(mine.status) ? (mine.status as "on_the_way" | "arrived") : null,
     reporterRole: row.reporterRole as SosReporterRoleValue | null,
+    meetingPointName: row.meetingPoint?.name ?? null,
+    description: row.content,
     resolvedAt: row.resolvedAt,
     resolutionCode: row.resolutionCode as SosResolutionCodeValue | null,
     phone: privileged ? row.phone : null,
@@ -396,7 +402,7 @@ export class SosService {
    * Rows in the order of `ids`. The reporter and the phone only for an admin or the SOS's team
    * (same rule as `isTeam`): one `canManage` per campaign and one profile batch per call.
    */
-  private async summaries(ids: number[], actor: SosActor | null): Promise<SosSummary[]> {
+  async summaries(ids: number[], actor: SosActor | null): Promise<SosSummary[]> {
     if (ids.length === 0) return [];
     const rows = await prisma.sos.findMany({
       where: { id: { in: ids } },

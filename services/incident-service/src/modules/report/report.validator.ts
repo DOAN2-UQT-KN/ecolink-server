@@ -109,7 +109,8 @@ const reportImageValidators = [
 ];
 
 export const createReportValidators = [
-  body("title").notEmpty().withMessage("Title is required").trim(),
+  // Optional since specs/019: an empty title gets a template one (defaultReportTitle).
+  body("title").optional({ values: "null" }).isString().trim().isLength({ max: 200 }),
   body("description").optional().trim(),
   body("wasteType").optional().trim(),
   body("category")

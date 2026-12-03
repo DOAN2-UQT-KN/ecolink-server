@@ -58,6 +58,7 @@ export class CampaignRepository {
       myCampaignsUserId?: string;
       excludeMyCampaignsUserId?: string;
       isOwner?: boolean;
+      joinedOnly?: boolean;
       excludeMemberOrgsOfUserId?: string;
       publicOnly?: boolean;
       excludeDrafts?: boolean;
@@ -119,7 +120,13 @@ export class CampaignRepository {
           }
         : {}),
       ...(filters.myCampaignsUserId
-        ? filters.isOwner
+        ? filters.joinedOnly
+          ? {
+              shiftRegistrations: {
+                some: { userId: filters.myCampaignsUserId, leftAt: null },
+              },
+            }
+          : filters.isOwner
           ? {
               // Campaigns I run: created, managed, or of an organization I own
               // (owners may manage every campaign of their organization).

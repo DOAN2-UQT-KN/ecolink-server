@@ -11,7 +11,8 @@ export interface MediaCaptureInput {
 
 // Request DTOs
 export interface CreateReportRequest {
-  title: string;
+  /** Optional: empty gets `defaultReportTitle` (specs/019). */
+  title?: string | null;
   titleVi?: string;
   titleEn?: string;
   description?: string;

@@ -786,6 +786,7 @@ export class CampaignService {
         myCampaignsUserId,
         excludeMyCampaignsUserId,
         isOwner: query.isOwner,
+        joinedOnly: query.joinedOnly,
         excludeMemberOrgsOfUserId: query.excludeMemberOrgsOfUserId,
         publicOnly: query.publicOnly,
         excludeDrafts: query.excludeDrafts,

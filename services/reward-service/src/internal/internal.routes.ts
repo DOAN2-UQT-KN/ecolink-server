@@ -1,10 +1,11 @@
 import { Router } from "express";
-import { param, validationResult } from "express-validator";
+import { body, param, validationResult } from "express-validator";
 import { HTTP_STATUS, sendError, sendSuccess } from "../constants/http-status";
 import { requireInternalRewardApiKey } from "../middleware/internal-reward-auth.middleware";
 import { difficultyService } from "../modules/difficulty/difficulty.service";
 import { loadActivePointRules } from "../modules/gamification/gamification-config.service";
 import prisma from "../config/prisma.client";
+import { listUserEarnings } from "../modules/user-points/user-earnings";
 
 const router = Router();
 
@@ -58,6 +59,37 @@ router.get(
       sendSuccess(res, HTTP_STATUS.OK, { difficulty });
     } catch (error) {
       console.error("Get difficulty by level error:", error);
+      sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR);
+    }
+  },
+);
+
+/** A user's earning rows since a date (incident-service feed, specs/019): at most 50, newest first. */
+router.post(
+  "/users/earnings",
+  body("userId").isUUID("loose"),
+  body("types").isArray({ min: 1, max: 10 }),
+  body("types.*").isString(),
+  body("since").isISO8601(),
+  body("resourceIds").optional().isArray({ max: 100 }),
+  body("resourceIds.*").optional().isUUID("loose"),
+
+  async (req, res): Promise<void> => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      sendError(res, HTTP_STATUS.VALIDATION_ERROR, { errors: errors.array() });
+      return;
+    }
+    try {
+      const items = await listUserEarnings({
+        userId: String(req.body.userId),
+        types: req.body.types as string[],
+        since: new Date(String(req.body.since)),
+        resourceIds: req.body.resourceIds as string[] | undefined,
+      });
+      sendSuccess(res, HTTP_STATUS.OK, { items });
+    } catch (error) {
+      console.error("List user earnings error:", error);
       sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR);
     }
   },

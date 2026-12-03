@@ -83,6 +83,10 @@ export interface SosSummary {
   isMine: boolean;
   myResponse: "on_the_way" | "arrived" | null;
   reporterRole: SosReporterRoleValue | null;
+  /** Where it was raised; public (the map shows it too). */
+  meetingPointName: string | null;
+  /** Optional short description; public, as on the detail page. */
+  description: string | null;
   resolvedAt: Date | null;
   resolutionCode: SosResolutionCodeValue | null;
   /** Admin or the SOS's team only. */

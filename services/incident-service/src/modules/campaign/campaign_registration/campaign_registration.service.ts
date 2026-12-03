@@ -94,8 +94,48 @@ export interface ShiftRegistrations {
 const overlaps = (a: { startAt: Date; endAt: Date }, b: { startAt: Date; endAt: Date }) =>
   a.startAt.getTime() < b.endAt.getTime() && b.startAt.getTime() < a.endAt.getTime();
 
-const isOpen = (shift: { minVolunteers: number; startAt: Date }, now: Date) =>
+/** A shift takes new registrations: turned on and not started. */
+export const isShiftOpen = (shift: { minVolunteers: number; startAt: Date }, now: Date) =>
   shift.minVolunteers > 0 && shift.startAt.getTime() > now.getTime();
+const isOpen = isShiftOpen;
+
+type ShiftWithPoint = {
+  id: string;
+  dayId: string;
+  meetingPointId: string;
+  startAt: Date;
+  endAt: Date;
+  gatherAt: Date | null;
+  minVolunteers: number;
+  maxVolunteers: number | null;
+  meetingPoint: { name: string | null; detailAddress: string | null };
+};
+
+/** One shift as a registration option; the campaign page and the feed both build it here. */
+export function toShiftOption(
+  s: ShiftWithPoint,
+  registeredCount: number,
+  registeredByMe: boolean,
+  conflicts: ShiftConflict[],
+): RegistrationOptionShift {
+  return {
+    id: s.id,
+    dayId: s.dayId,
+    meetingPointId: s.meetingPointId,
+    meetingPointName: s.meetingPoint.name,
+    meetingPointAddress: s.meetingPoint.detailAddress,
+    startAt: s.startAt,
+    endAt: s.endAt,
+    gatherAt: s.gatherAt,
+    minVolunteers: s.minVolunteers,
+    maxVolunteers: s.maxVolunteers,
+    registeredCount,
+    shortBy: Math.max(0, s.minVolunteers - registeredCount),
+    overMax: s.maxVolunteers != null && registeredCount > s.maxVolunteers,
+    registeredByMe,
+    conflicts,
+  };
+}
 
 /**
  * Per-shift registration (spec 3.1): effective at once, no approval and no cap. Overlaps and
@@ -168,24 +208,12 @@ export class CampaignRegistrationService {
           a.startAt.getTime() - b.startAt.getTime() ||
           a.meetingPoint.sortOrder - b.meetingPoint.sortOrder,
       )
-      .map((s): RegistrationOptionShift => {
-        const registeredCount = counts.get(s.id) ?? 0;
-        return {
-          id: s.id,
-          dayId: s.dayId,
-          meetingPointId: s.meetingPointId,
-          meetingPointName: s.meetingPoint.name,
-          meetingPointAddress: s.meetingPoint.detailAddress,
-          startAt: s.startAt,
-          endAt: s.endAt,
-          gatherAt: s.gatherAt,
-          minVolunteers: s.minVolunteers,
-          maxVolunteers: s.maxVolunteers,
-          registeredCount,
-          shortBy: Math.max(0, s.minVolunteers - registeredCount),
-          overMax: s.maxVolunteers != null && registeredCount > s.maxVolunteers,
-          registeredByMe: mineSet.has(s.id),
-          conflicts: elsewhere
+      .map((s) =>
+        toShiftOption(
+          s,
+          counts.get(s.id) ?? 0,
+          mineSet.has(s.id),
+          elsewhere
             .filter((r) => overlaps(r.shift, s))
             .map((r) => ({
               campaignId: r.campaignId,
@@ -194,8 +222,8 @@ export class CampaignRegistrationService {
               startAt: r.shift.startAt,
               endAt: r.shift.endAt,
             })),
-        };
-      });
+        ),
+      );
 
     const openCount = shifts.filter((s) => isOpen(s, now)).length;
     return {
@@ -206,6 +234,49 @@ export class CampaignRegistrationService {
       days: campaign.days,
       shifts,
     };
+  }
+
+  /**
+   * The feed's shift grid for many campaigns in three queries (S5): open shifts plus the ones the
+   * viewer holds, in the campaign page's order. No conflicts: the dialog loads them on open.
+   */
+  async shiftsForCampaigns(
+    campaignIds: string[],
+    userId: string,
+    now = new Date(),
+  ): Promise<Map<string, RegistrationOptionShift[]>> {
+    const out = new Map<string, RegistrationOptionShift[]>();
+    if (campaignIds.length === 0) return out;
+    const [shifts, counts, mine] = await Promise.all([
+      prisma.campaignShift.findMany({
+        where: { campaignId: { in: campaignIds } },
+        orderBy: { startAt: "asc" },
+        include: { meetingPoint: { select: { name: true, detailAddress: true, sortOrder: true } } },
+      }),
+      prisma.campaignShiftRegistration.groupBy({
+        by: ["shiftId"],
+        where: { campaignId: { in: campaignIds }, leftAt: null },
+        _count: { _all: true },
+      }),
+      prisma.campaignShiftRegistration.findMany({
+        where: { campaignId: { in: campaignIds }, userId, leftAt: null },
+        select: { shiftId: true },
+      }),
+    ]);
+    const countOf = new Map(counts.map((g) => [g.shiftId, g._count._all]));
+    const mineSet = new Set(mine.map((m) => m.shiftId));
+    const listed = shifts
+      .filter((s) => isOpen(s, now) || mineSet.has(s.id))
+      .sort(
+        (a, b) =>
+          a.startAt.getTime() - b.startAt.getTime() || a.meetingPoint.sortOrder - b.meetingPoint.sortOrder,
+      );
+    for (const s of listed) {
+      const list = out.get(s.campaignId) ?? [];
+      list.push(toShiftOption(s, countOf.get(s.id) ?? 0, mineSet.has(s.id), []));
+      out.set(s.campaignId, list);
+    }
+    return out;
   }
 
   /**
