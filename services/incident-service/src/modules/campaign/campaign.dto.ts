@@ -436,6 +436,8 @@ export interface CampaignListQuery {
   longitude?: number;
   radiusKm?: number;
   isOwner?: boolean;
+  /** /campaigns/my: only campaigns I have an active shift registration in; wins over isOwner. */
+  joinedOnly?: boolean;
   /** Admin review queue: leave out organizations the admin belongs to. */
   excludeMemberOrgsOfUserId?: string;
   /** Restrict to publicly visible statuses (non-admin browsing). */

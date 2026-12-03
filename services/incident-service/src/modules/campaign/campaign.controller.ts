@@ -345,6 +345,7 @@ export class CampaignController {
     query("longitude").optional().isFloat({ min: -180, max: 180 }),
     query("radiusKm").optional().isFloat({ min: 0 }),
     query("is_owner").optional().isBoolean(),
+    query("joined").optional().isBoolean(),
 
     async (req: Request, res: Response): Promise<void> => {
       const errors = validationResult(req);
@@ -390,6 +391,9 @@ export class CampaignController {
             : undefined,
           isOwner: req.query.is_owner !== undefined
             ? String(req.query.is_owner).toLowerCase() === "true"
+            : undefined,
+          joinedOnly: req.query.joined !== undefined
+            ? String(req.query.joined).toLowerCase() === "true"
             : undefined,
           sortBy: req.query.sortBy as CampaignListQuery["sortBy"],
           sortOrder: req.query.sortOrder as CampaignListQuery["sortOrder"],
