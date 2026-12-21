@@ -32,6 +32,8 @@ export interface CreateReportRequest {
   imageUrls?: string[];
   /** Legacy, ignored since specs/006 P02 (client-declared capture data is not trusted). */
   mediaCaptures?: MediaCaptureInput[];
+  /** The risk cell whose prompt led to this report ("Có rác", UC01); only links the two. */
+  riskCell?: { cellKey: string; version: string };
 }
 
 export interface CreateReportImageInput {

@@ -58,6 +58,7 @@ import {
 import { normalizeCreateReportInput, normalizeImages } from "./report-create.input";
 import { resolveCaptureSources } from "./capture/capture.service";
 import { distinctCellKeys, refreshCells } from "../grid_cell/grid-cell.service";
+import { riskSiteService } from "../risk_site/risk-site.service";
 import {
   assertInServiceArea,
   assertUnderRateLimit,
@@ -367,6 +368,9 @@ export class ReportService {
 
       // The DB trigger set grid_key; count the report in its cell in the same transaction.
       await refreshCells(tx, distinctCellKeys([createdReport.gridKey]));
+      if (request.riskCell) {
+        await riskSiteService.linkReport(tx, { reportId: createdReport.id, userId, ...request.riskCell });
+      }
 
       let reportMediaFileIds: string[] = [];
       let mediaSnapshots: Record<string, unknown>[] = [];

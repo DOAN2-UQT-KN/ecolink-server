@@ -1,104 +1,255 @@
 import { Prisma } from "@prisma/client";
+import { OrgPermission, hasOrgPermission } from "@da2/constants";
 import prisma from "../../config/prisma.client";
+import { HttpError, HTTP_STATUS } from "../../constants/http-status";
 import { haversineKm } from "../campaign/campaign-submit-validation";
-// shortcut: static snapshot of the model's top 40 sites, move to a risk_sites table once the model runs on a schedule.
-import SNAPSHOT from "./risk-sites.snapshot.json";
+import { organizationMemberRepository } from "../organization/organization_member.repository";
+import { activeRiskThresholds, riskTier, type RiskThresholds, type RiskTier } from "../risk_cell/risk-tier";
+import { pickPrompts, type PromptCandidate } from "./risk-prompt";
+import { resolveCellVerdict, type CellAnswer, type CellVerdictStatus, type RiskVerdict } from "./risk-cell-verdict";
 
-export type RiskVerdict = "yes" | "no";
+export type { RiskVerdict } from "./risk-cell-verdict";
 
-/** Identity of a flagged site: its coordinates to 5 decimals, so the map and the DB agree. */
-export function riskSiteKey(lat: number, lng: number): string {
-  return `${lat.toFixed(5)}:${lng.toFixed(5)}`;
-}
+type Db = Prisma.TransactionClient | typeof prisma;
 
-export interface RiskSite {
-  siteKey: string;
-  address: string;
+/** A cell to ask a user about (feed `risk_prompt`, GET /risk-sites/near). Never carries the score. */
+export interface RiskPrompt {
+  cellKey: string;
+  version: string;
   latitude: number;
   longitude: number;
   distanceM: number;
 }
 
+const NO_ACTIVE_RUN = HTTP_STATUS.CONFLICT.withMessage("No active risk model run");
+const CELL_NOT_FOUND = HTTP_STATUS.NOT_FOUND.withMessage("Risk cell not found in the active run");
+
+async function requireActive(): Promise<RiskThresholds & { gridSizeM: number }> {
+  const t = await activeRiskThresholds();
+  if (!t) throw new HttpError(NO_ACTIVE_RUN);
+  const run = await prisma.riskModelRun.findUniqueOrThrow({ where: { version: t.version }, select: { gridSizeM: true } });
+  return { ...t, gridSizeM: run.gridSizeM };
+}
+
+const cellId = (version: string | null, cellKey: string) => `${version ?? ""}|${cellKey}`;
+
+/** Answers of these cells, keyed by `cellId`. */
+async function answersOf(db: Db, cells: readonly { version: string; cellKey: string }[]): Promise<Map<string, CellAnswer[]>> {
+  const out = new Map<string, CellAnswer[]>();
+  if (cells.length === 0) return out;
+  const rows = await db.riskSiteVote.findMany({
+    where: { OR: cells.map((c) => ({ modelVersion: c.version, cellKey: c.cellKey })) },
+    select: { modelVersion: true, cellKey: true, verdict: true, observedAt: true, distanceM: true },
+  });
+  for (const r of rows) {
+    const id = cellId(r.modelVersion, r.cellKey);
+    out.set(id, [...(out.get(id) ?? []), { verdict: r.verdict as RiskVerdict, observedAt: r.observedAt, distanceM: r.distanceM }]);
+  }
+  return out;
+}
+
+/** A verification request stays open until the cell has a verdict or a report from the forecast. */
+const isOpen = (status: CellVerdictStatus, reportCount: number) => status === "unconfirmed" && reportCount === 0;
+
 export const riskSiteService = {
-  /** Flagged sites within `radiusM` the user has not answered yet, nearest first (feed `risk_prompt`). */
-  async unansweredNear(userId: string, lat: number, lng: number, radiusM: number): Promise<RiskSite[]> {
-    const near = SNAPSHOT.map((s) => ({
-      siteKey: riskSiteKey(s.lat, s.lng),
-      address: s.ward,
-      latitude: s.lat,
-      longitude: s.lng,
-      distanceM: haversineKm({ latitude: lat, longitude: lng }, { latitude: s.lat, longitude: s.lng }) * 1000,
-    })).filter((s) => s.distanceM <= radiusM);
-    if (near.length === 0) return [];
-    const answered = await prisma.riskSiteVote.findMany({
-      where: { userId, siteKey: { in: near.map((s) => s.siteKey) } },
-      select: { siteKey: true },
+  /**
+   * Cells within `radiusM` of the user they have not answered in the active run, picked by
+   * `pickPrompts` (requested cells, high cells, a sample of medium/low cells), nearest first.
+   */
+  async unansweredNear(userId: string, lat: number, lng: number, radiusM: number): Promise<RiskPrompt[]> {
+    const t = await activeRiskThresholds();
+    if (!t) return [];
+    // Bounding box first (cheap on plain columns), then the exact distance.
+    const dLat = radiusM / 111_320;
+    const dLng = radiusM / (111_320 * Math.cos((lat * Math.PI) / 180));
+    const rows = await prisma.$queryRaw<
+      { cell_key: string; center_lat: number; center_lng: number; risk: number; distance_m: number; has_request: boolean; report_count: number }[]
+    >(Prisma.sql`
+      SELECT c.cell_key, c.center_lat, c.center_lng, c.risk,
+             ST_Distance(ST_SetSRID(ST_MakePoint(c.center_lng, c.center_lat), 4326)::geography,
+                         ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography) AS distance_m,
+             EXISTS (SELECT 1 FROM risk_cell_verification_requests q
+                     WHERE q.version = c.version AND q.cell_key = c.cell_key) AS has_request,
+             (SELECT count(*)::int FROM risk_cell_reports p
+              WHERE p.version = c.version AND p.cell_key = c.cell_key) AS report_count
+      FROM risk_cells c
+      WHERE c.version = ${t.version}
+        AND c.center_lat BETWEEN ${lat - dLat} AND ${lat + dLat}
+        AND c.center_lng BETWEEN ${lng - dLng} AND ${lng + dLng}
+        AND ST_DWithin(ST_SetSRID(ST_MakePoint(c.center_lng, c.center_lat), 4326)::geography,
+                       ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography, ${radiusM})
+        AND NOT EXISTS (SELECT 1 FROM risk_site_votes v
+                        WHERE v.model_version = c.version AND v.cell_key = c.cell_key AND v.user_id = ${userId}::uuid)`);
+    if (rows.length === 0) return [];
+
+    const askedFor = rows.filter((r) => r.has_request && r.report_count === 0);
+    const answers = await answersOf(prisma, askedFor.map((r) => ({ version: t.version, cellKey: r.cell_key })));
+    const candidates: PromptCandidate[] = rows.map((r) => ({
+      cellKey: r.cell_key,
+      tier: riskTier(r.risk, t),
+      distanceM: Number(r.distance_m),
+      requested:
+        r.has_request && isOpen(resolveCellVerdict(answers.get(cellId(t.version, r.cell_key)) ?? []), r.report_count),
+    }));
+    const byKey = new Map(rows.map((r) => [r.cell_key, r]));
+    return pickPrompts(candidates, userId, t.version).map((c) => {
+      const r = byKey.get(c.cellKey)!;
+      return { cellKey: c.cellKey, version: t.version, latitude: r.center_lat, longitude: r.center_lng, distanceM: Math.round(c.distanceM) };
     });
-    const done = new Set(answered.map((a) => a.siteKey));
-    return near.filter((s) => !done.has(s.siteKey)).sort((a, b) => a.distanceM - b.distanceM);
   },
 
-  /** Records (or changes) one user's answer for one site. */
+  /** High cells of the active run for the map, with the caller's own answer when signed in. */
+  async highCells(userId: string | null) {
+    const t = await activeRiskThresholds();
+    if (!t) return { version: null, gridSizeM: null, items: [] };
+    const run = await prisma.riskModelRun.findUniqueOrThrow({ where: { version: t.version }, select: { gridSizeM: true } });
+    const cells = await prisma.riskCell.findMany({
+      where: { version: t.version, risk: { gte: t.high } },
+      select: { cellKey: true, centerLat: true, centerLng: true },
+    });
+    const mine = userId
+      ? await prisma.riskSiteVote.findMany({ where: { userId, modelVersion: t.version }, select: { cellKey: true, verdict: true } })
+      : [];
+    const myVerdict = new Map(mine.map((v) => [v.cellKey, v.verdict as RiskVerdict]));
+    return {
+      version: t.version,
+      gridSizeM: run.gridSizeM,
+      items: cells.map((c) => ({
+        cellKey: c.cellKey,
+        latitude: c.centerLat,
+        longitude: c.centerLng,
+        tier: "high" as RiskTier,
+        myVerdict: myVerdict.get(c.cellKey) ?? null,
+      })),
+    };
+  },
+
+  /**
+   * Records (or changes) one user's answer for one cell of the active run. The cell comes from
+   * `cellKey`, or from `lat`/`lng` for clients that still send a position. The tier is the server's.
+   */
   async vote(input: {
     userId: string;
-    lat: number;
-    lng: number;
-    address: string;
     verdict: RiskVerdict;
+    cellKey?: string;
+    version?: string;
+    lat?: number;
+    lng?: number;
+    address?: string;
+    observerLat?: number;
+    observerLng?: number;
   }) {
-    const siteKey = riskSiteKey(input.lat, input.lng);
+    const run = await requireActive();
+    if (input.version && input.version !== run.version) {
+      throw new HttpError(HTTP_STATUS.CONFLICT.withMessage("This risk model run is no longer active"));
+    }
+    const [cell] = await prisma.$queryRaw<{ cell_key: string; center_lat: number; center_lng: number; risk: number }[]>(
+      input.cellKey
+        ? Prisma.sql`SELECT cell_key, center_lat, center_lng, risk FROM risk_cells
+                     WHERE version = ${run.version} AND cell_key = ${input.cellKey}`
+        : Prisma.sql`SELECT cell_key, center_lat, center_lng, risk FROM risk_cells
+                     WHERE version = ${run.version}
+                       AND cell_key = grid_cell_key(${input.lat}::float8, ${input.lng}::float8, ${run.gridSizeM}::int)`,
+    );
+    if (!cell) throw new HttpError(CELL_NOT_FOUND);
+
+    const observer =
+      input.observerLat != null && input.observerLng != null
+        ? { latitude: input.observerLat, longitude: input.observerLng }
+        : null;
+    const context = {
+      verdict: input.verdict,
+      observedAt: new Date(),
+      observerLat: observer?.latitude ?? null,
+      observerLng: observer?.longitude ?? null,
+      distanceM: observer
+        ? Math.round(haversineKm(observer, { latitude: cell.center_lat, longitude: cell.center_lng }) * 1000)
+        : null,
+      ...(input.address !== undefined && { address: input.address }),
+    };
     const row = await prisma.riskSiteVote.upsert({
-      where: { siteKey_userId: { siteKey, userId: input.userId } },
+      where: { modelVersion_cellKey_userId: { modelVersion: run.version, cellKey: cell.cell_key, userId: input.userId } },
       create: {
-        siteKey,
-        address: input.address,
-        latitude: input.lat,
-        longitude: input.lng,
+        ...context,
+        cellKey: cell.cell_key,
+        modelVersion: run.version,
+        promptedTier: riskTier(cell.risk, run),
+        latitude: cell.center_lat,
+        longitude: cell.center_lng,
         userId: input.userId,
-        verdict: input.verdict,
       },
-      update: { verdict: input.verdict, address: input.address },
+      update: context,
     });
-    return { siteKey: row.siteKey, verdict: row.verdict };
+    return { cellKey: row.cellKey, version: row.modelVersion, verdict: row.verdict as RiskVerdict };
   },
 
-  /** Per site: how many distinct people said "trash" and how many said "none". */
+  /**
+   * Ties a report to the cell whose prompt led to it, inside the report's transaction. A cell that is
+   * not in that run is ignored: the report itself must never fail because of the forecast.
+   */
+  async linkReport(tx: Prisma.TransactionClient, input: { reportId: string; userId: string; cellKey: string; version: string }) {
+    const cell = await tx.riskCell.findUnique({
+      where: { version_cellKey: { version: input.version, cellKey: input.cellKey } },
+      select: { cellKey: true },
+    });
+    if (!cell) return;
+    await tx.riskCellReport.create({ data: input });
+  },
+
+  /** Per (run, cell): distinct people who said "trash" / "none", the resulting status and linked reports. */
   async listForAdmin(input: { page: number; limit: number }) {
     const offset = (input.page - 1) * input.limit;
     const rows = await prisma.$queryRaw<
       {
-        site_key: string;
-        address: string;
+        model_version: string | null;
+        cell_key: string;
+        address: string | null;
         latitude: number;
         longitude: number;
+        risk: number | null;
+        prompted_tier: string | null;
         yes_count: number;
         no_count: number;
+        report_count: number;
         last_voted_at: Date;
+        answers: { verdict: RiskVerdict; observedAt: string; distanceM: number | null }[];
       }[]
     >(Prisma.sql`
-      SELECT site_key,
-             (array_agg(address ORDER BY updated_at DESC))[1] AS address,
-             min(latitude)  AS latitude,
-             min(longitude) AS longitude,
-             (count(*) FILTER (WHERE verdict = 'yes'))::int AS yes_count,
-             (count(*) FILTER (WHERE verdict = 'no'))::int  AS no_count,
-             max(updated_at) AS last_voted_at
-      FROM risk_site_votes
-      GROUP BY site_key
-      ORDER BY count(*) DESC, max(updated_at) DESC
+      SELECT v.model_version, v.cell_key,
+             (array_agg(v.address ORDER BY v.updated_at DESC) FILTER (WHERE v.address IS NOT NULL))[1] AS address,
+             min(v.latitude) AS latitude, min(v.longitude) AS longitude,
+             min(c.risk) AS risk,
+             max(v.prompted_tier) AS prompted_tier,
+             (count(*) FILTER (WHERE v.verdict = 'yes'))::int AS yes_count,
+             (count(*) FILTER (WHERE v.verdict = 'no'))::int  AS no_count,
+             (SELECT count(*)::int FROM risk_cell_reports p
+              WHERE p.version = v.model_version AND p.cell_key = v.cell_key) AS report_count,
+             max(v.updated_at) AS last_voted_at,
+             json_agg(json_build_object('verdict', v.verdict, 'observedAt', v.observed_at, 'distanceM', v.distance_m)) AS answers
+      FROM risk_site_votes v
+      LEFT JOIN risk_cells c ON c.version = v.model_version AND c.cell_key = v.cell_key
+      GROUP BY v.model_version, v.cell_key
+      ORDER BY count(*) DESC, max(v.updated_at) DESC
       LIMIT ${input.limit} OFFSET ${offset}
     `);
     const [{ total }] = await prisma.$queryRaw<{ total: number }[]>(
-      Prisma.sql`SELECT count(DISTINCT site_key)::int AS total FROM risk_site_votes`,
+      Prisma.sql`SELECT count(*)::int AS total FROM (SELECT 1 FROM risk_site_votes GROUP BY model_version, cell_key) g`,
     );
     return {
       items: rows.map((r) => ({
-        siteKey: r.site_key,
+        version: r.model_version,
+        cellKey: r.cell_key,
         address: r.address,
         latitude: r.latitude,
         longitude: r.longitude,
+        risk: r.risk,
+        promptedTier: r.prompted_tier,
         yesCount: r.yes_count,
         noCount: r.no_count,
+        reportCount: r.report_count,
+        status: resolveCellVerdict(
+          r.answers.map((a) => ({ verdict: a.verdict, observedAt: new Date(a.observedAt), distanceM: a.distanceM })),
+        ),
         lastVotedAt: r.last_voted_at,
       })),
       total,
@@ -107,4 +258,63 @@ export const riskSiteService = {
       totalPages: Math.ceil(total / input.limit),
     };
   },
+
+  /** UC02 "Đề nghị xác minh": an organization asks people near a cell of the active run to check it. */
+  async requestVerification(input: { userId: string; organizationId: string; cellKey: string }) {
+    const role = await organizationMemberRepository.findActiveRole(input.organizationId, input.userId);
+    if (!hasOrgPermission(role, OrgPermission.CAMPAIGN_CREATE)) throw new HttpError(HTTP_STATUS.ORG_PERMISSION_DENIED);
+    const run = await requireActive();
+    const cell = await prisma.riskCell.findUnique({
+      where: { version_cellKey: { version: run.version, cellKey: input.cellKey } },
+      select: { cellKey: true },
+    });
+    if (!cell) throw new HttpError(CELL_NOT_FOUND);
+    // One request per organization and cell: asking again returns the existing one.
+    await prisma.riskCellVerificationRequest.upsert({
+      where: {
+        version_cellKey_organizationId: { version: run.version, cellKey: input.cellKey, organizationId: input.organizationId },
+      },
+      create: { version: run.version, cellKey: input.cellKey, organizationId: input.organizationId, requestedBy: input.userId },
+      update: {},
+    });
+    const [item] = await verificationRequestsOf({ organizationId: input.organizationId, version: run.version, cellKey: input.cellKey });
+    return item;
+  },
+
+  /** An organization's requests in the active run, with what people found since. Members only. */
+  async listVerificationRequests(input: { userId: string; organizationId: string }) {
+    const role = await organizationMemberRepository.findActiveRole(input.organizationId, input.userId);
+    if (!role) throw new HttpError(HTTP_STATUS.ORG_PERMISSION_DENIED);
+    const t = await activeRiskThresholds();
+    if (!t) return { items: [] };
+    return { items: await verificationRequestsOf({ organizationId: input.organizationId, version: t.version }) };
+  },
 };
+
+async function verificationRequestsOf(where: { organizationId: string; version: string; cellKey?: string }) {
+  const requests = await prisma.riskCellVerificationRequest.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    include: { cell: { select: { centerLat: true, centerLng: true, _count: { select: { reports: true } } } } },
+  });
+  const answers = await answersOf(prisma, requests);
+  return requests.map((q) => {
+    const a = answers.get(cellId(q.version, q.cellKey)) ?? [];
+    const status = resolveCellVerdict(a);
+    return {
+      id: q.id,
+      version: q.version,
+      cellKey: q.cellKey,
+      organizationId: q.organizationId,
+      requestedBy: q.requestedBy,
+      createdAt: q.createdAt,
+      latitude: q.cell.centerLat,
+      longitude: q.cell.centerLng,
+      yesCount: a.filter((x) => x.verdict === "yes").length,
+      noCount: a.filter((x) => x.verdict === "no").length,
+      reportCount: q.cell._count.reports,
+      status,
+      open: isOpen(status, q.cell._count.reports),
+    };
+  });
+}
