@@ -158,6 +158,9 @@ export const createReportValidators = [
     .optional()
     .isFloat({ min: -180, max: 180 })
     .withMessage("mediaCaptures.longitude must be between -180 and 180"),
+  body("riskCell").optional().isObject().withMessage("riskCell must be an object"),
+  body("riskCell.cellKey").if(body("riskCell").exists()).isString().trim().isLength({ min: 1, max: 48 }),
+  body("riskCell.version").if(body("riskCell").exists()).isString().trim().isLength({ min: 1, max: 40 }),
 ];
 
 export const updateReportValidators = [

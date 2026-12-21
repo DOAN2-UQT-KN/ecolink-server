@@ -96,6 +96,7 @@ model Report {
   reportMediaFiles   ReportMediaFile[]
   reportIssues       ReportIssue[]
   aiAnalysisLogs     AiAnalysisLog[]
+  riskCellReport     RiskCellReport?
   campaign           Campaign?                    @relation(fields: [campaignId], references: [id])
   meetingPointLinks  CampaignMeetingPointReport[]
   verifications      ReportVerification[]         @relation("ReportVerifications")
@@ -1925,23 +1926,35 @@ model GridCellCleanup {
   @@map("grid_cell_cleanups")
 }
 
-/// A user's answer ("there is trash" / "there is none") for a place the dumpsite-risk model flagged.
-/// One row per user and site, so a site's counts are counts of distinct people.
+/// A user's answer ("there is trash" / "there is none") for a cell the dumpsite-risk model scored.
+/// One row per run, cell and user, so a cell's counts are counts of distinct people.
 model RiskSiteVote {
-  id        String   @id @default(uuid()) @db.Uuid
-  /// "lat:lng" rounded to 5 decimals (about 1 m), the identity of a flagged site.
-  siteKey   String   @map("site_key") @db.VarChar(40)
-  address   String   @db.VarChar(255)
-  latitude  Float
-  longitude Float
-  userId    String   @map("user_id") @db.Uuid
+  id           String   @id @default(uuid()) @db.Uuid
+  /// grid_cell_key of the cell (250 m), e.g. "250:2684:4396".
+  cellKey      String   @map("cell_key") @db.VarChar(48)
+  /// Run the user was asked in; null for answers given on the static snapshot, before runs existed.
+  modelVersion String?  @map("model_version") @db.VarChar(40)
+  /// Tier of the cell when asked (high | medium | low): medium/low cells are sampled to measure misses.
+  promptedTier String?  @map("prompted_tier") @db.VarChar(6)
+  address      String?  @db.VarChar(255)
+  /// Cell centre.
+  latitude     Float
+  longitude    Float
+  userId       String   @map("user_id") @db.Uuid
   /// yes | no
-  verdict   String   @db.VarChar(3)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  verdict      String   @db.VarChar(3)
+  observedAt   DateTime @default(now()) @map("observed_at")
+  /// Where the user stood when answering (only when they shared it) and how far from the cell centre.
+  observerLat  Float?   @map("observer_lat")
+  observerLng  Float?   @map("observer_lng")
+  distanceM    Float?   @map("distance_m")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
-  @@unique([siteKey, userId])
-  @@index([siteKey, verdict])
+  run RiskModelRun? @relation(fields: [modelVersion], references: [version], onDelete: SetNull)
+
+  @@unique([modelVersion, cellKey, userId])
+  @@index([modelVersion, cellKey, verdict])
   @@index([userId])
   @@map("risk_site_votes")
 }
@@ -1959,6 +1972,7 @@ model RiskModelRun {
   importedAt DateTime @default(now()) @map("imported_at")
 
   cells RiskCell[]
+  votes RiskSiteVote[]
 
   @@map("risk_model_runs")
 }
@@ -1974,7 +1988,9 @@ model RiskCell {
   /// The model's input features for this cell (distances, counts, population), for explaining a score.
   features  Json?
 
-  run RiskModelRun @relation(fields: [version], references: [version], onDelete: Cascade)
+  run                  RiskModelRun                  @relation(fields: [version], references: [version], onDelete: Cascade)
+  reports              RiskCellReport[]
+  verificationRequests RiskCellVerificationRequest[]
 
   @@id([version, cellKey])
   @@index([version, risk(sort: Desc)])
@@ -1992,4 +2008,35 @@ model CampaignThanks {
   @@id([campaignId, userId])
   @@index([userId])
   @@map("campaign_thanks")
+}
+
+/// A report created from a "there is trash" answer (UC01), tied to the cell that prompted it.
+model RiskCellReport {
+  reportId  String   @id @map("report_id") @db.Uuid
+  version   String   @db.VarChar(40)
+  cellKey   String   @map("cell_key") @db.VarChar(48)
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  report Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  cell   RiskCell @relation(fields: [version, cellKey], references: [version, cellKey], onDelete: Cascade)
+
+  @@index([version, cellKey])
+  @@map("risk_cell_reports")
+}
+
+/// An organization asks people nearby to check a cell (UC02). Open while the cell has no verdict or report.
+model RiskCellVerificationRequest {
+  id             String   @id @default(uuid()) @db.Uuid
+  version        String   @db.VarChar(40)
+  cellKey        String   @map("cell_key") @db.VarChar(48)
+  organizationId String   @map("organization_id") @db.Uuid
+  requestedBy    String   @map("requested_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  cell RiskCell @relation(fields: [version, cellKey], references: [version, cellKey], onDelete: Cascade)
+
+  @@unique([version, cellKey, organizationId])
+  @@index([organizationId])
+  @@map("risk_cell_verification_requests")
 }
