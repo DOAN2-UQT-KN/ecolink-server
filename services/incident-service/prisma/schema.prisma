@@ -351,6 +351,7 @@ model Campaign {
   days                       CampaignDay[]
   shifts                     CampaignShift[]
   thanks                     CampaignThanks[]
+  areaSuggestions            CampaignAreaSuggestion[]
 
   @@index([status])
   @@index([createdBy])
@@ -2039,4 +2040,23 @@ model RiskCellVerificationRequest {
   @@unique([version, cellKey, organizationId])
   @@index([organizationId])
   @@map("risk_cell_verification_requests")
+}
+
+/// UC02: an area the organizer picked from the forecast suggestions for a campaign, as it was then
+/// (run, tier, suggested action), so "campaigns started from an AI suggestion" can be counted.
+model CampaignAreaSuggestion {
+  campaignId      String   @map("campaign_id") @db.Uuid
+  /// Key of the run's cell (grid_cell_key(center, grid_size_m)), e.g. "250:2684:4396".
+  cellKey         String   @map("cell_key") @db.VarChar(48)
+  /// Active run when recorded; null when no run was active.
+  version         String?  @db.VarChar(40)
+  suggestedAction String   @map("suggested_action") @db.VarChar(32)
+  /// high | medium | low; null without a forecast for the cell.
+  riskLevel       String?  @map("risk_level") @db.VarChar(8)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, cellKey])
+  @@map("campaign_area_suggestions")
 }
