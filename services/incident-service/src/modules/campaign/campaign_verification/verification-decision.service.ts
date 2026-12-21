@@ -14,6 +14,7 @@ import { GlobalStatus, ReportStatus } from "../../../constants/status.enum";
 import { emitOutbox } from "../../../outbox/outbox.writer";
 import { OutboxEventType } from "../../../outbox/outbox.types";
 import { recordCampaignCleanups } from "../../grid_cell/grid-cell.service";
+import { recontaminationNotifyService } from "../../recontamination/recontamination-notify.service";
 import { organizationMemberRepository } from "../../organization/organization_member.repository";
 import { getCampaignAdminNotifyUserIds } from "../campaign-completion-admin-notify.config";
 import { campaignNameNotificationPayload, campaignTitleNotificationPayload } from "../campaign-i18n";
@@ -155,6 +156,8 @@ export async function completeCampaign(
   }
   // Trash cleaned on the shifts goes into the history of its grid cells (dated at each shift's end).
   await recordCampaignCleanups(tx, id);
+  // UC03: cleaners of cells left in the risk model's high tier hear it (outbox, same transaction).
+  await recontaminationNotifyService.onCampaignCompleted(tx, campaign);
   // SOS still open close as handled; the people on their way stop (they may respond elsewhere).
   const now = new Date();
   const liveSos = await tx.sos.findMany({

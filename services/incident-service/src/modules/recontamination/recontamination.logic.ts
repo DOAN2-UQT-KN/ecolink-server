@@ -1,17 +1,11 @@
+import { riskTier, type RiskThresholds, type RiskTier } from "../risk_cell/risk-tier";
+
 /**
  * UC03 – re-contamination after a campaign: pure parts (no DB), so they are unit-tested.
  *
- * `risk` from the dumpsite-risk model is a relative score (0..1), not a probability, and the model
- * has no absolute threshold. A cell is therefore placed by its rank inside the active run.
+ * `risk` from the dumpsite-risk model is a relative score, not a probability: the public view only
+ * names its tier (shared risk-tier helper); the raw score is for admins.
  */
-
-export type RiskTier = "high" | "medium" | "low";
-
-/** Score cut-offs of the active run: p90 and above is "high", p50 and above "medium". */
-export interface RiskCutoffs {
-  p50: number;
-  p90: number;
-}
 
 /** One cleaned cell as the SQL returns it. */
 export interface RecontaminationRow {
@@ -20,21 +14,20 @@ export interface RecontaminationRow {
   centerLng: number;
   cleanedAt: Date;
   outcome: string;
+  /** Reports of the cell handled by the campaign (sum over its shifts there). */
+  reportsHandled: number;
   recleanedAt: Date | null;
   recurrenceCount: number;
   firstRecurrenceAt: Date | null;
   riskCellKey: string | null;
   riskScore: number | null;
-  /** Share of the run's cells scoring strictly higher, 0..1. */
-  riskHigherShare: number | null;
 }
 
 export interface CellRisk {
-  cellKey: string;
-  score: number;
   tier: RiskTier;
-  /** "Top N %" of the run's cells (1..100), a rank, not a probability. */
-  topPercent: number;
+  /** Admins only: the model cell and its raw relative score. */
+  cellKey?: string;
+  score?: number;
 }
 
 export interface RecontaminationCell {
@@ -43,6 +36,7 @@ export interface RecontaminationCell {
   centerLng: number;
   cleanedAt: Date;
   outcome: string;
+  reportsHandled: number;
   recleanedAt: Date | null;
   recurrenceCount: number;
   firstRecurrenceAt: Date | null;
@@ -52,6 +46,8 @@ export interface RecontaminationCell {
 
 export interface RecontaminationSummary {
   cellsCleaned: number;
+  /** "Điểm rác đã xử lý": sum of grid_cell_cleanups.report_count. */
+  reportsHandled: number;
   cellsWithRecurrence: number;
   highRiskCells: number;
   medianDaysToFirstRecurrence: number | null;
@@ -73,26 +69,11 @@ export function median(values: readonly number[]): number | null {
   return Math.round(value * 10) / 10;
 }
 
-export function riskTier(score: number, cutoffs: RiskCutoffs): RiskTier {
-  if (score >= cutoffs.p90) return "high";
-  if (score >= cutoffs.p50) return "medium";
-  return "low";
-}
-
-/** Rank shown as "top N %": the best cell is top 1 %, never 0. */
-export function topPercent(higherShare: number): number {
-  return Math.min(100, Math.max(1, Math.ceil(higherShare * 100)));
-}
-
-export function toCell(row: RecontaminationRow, cutoffs: RiskCutoffs | null): RecontaminationCell {
+/** Full cell (risk with its raw score); `publicCell` strips the score for non-admins. */
+export function toCell(row: RecontaminationRow, thresholds: RiskThresholds | null): RecontaminationCell {
   const risk =
-    cutoffs && row.riskCellKey && row.riskScore !== null && row.riskHigherShare !== null
-      ? {
-          cellKey: row.riskCellKey,
-          score: row.riskScore,
-          tier: riskTier(row.riskScore, cutoffs),
-          topPercent: topPercent(row.riskHigherShare),
-        }
+    thresholds && row.riskCellKey && row.riskScore !== null
+      ? { tier: riskTier(row.riskScore, thresholds), cellKey: row.riskCellKey, score: row.riskScore }
       : null;
   return {
     cellKey: row.cellKey,
@@ -100,6 +81,7 @@ export function toCell(row: RecontaminationRow, cutoffs: RiskCutoffs | null): Re
     centerLng: row.centerLng,
     cleanedAt: row.cleanedAt,
     outcome: row.outcome,
+    reportsHandled: row.reportsHandled,
     recleanedAt: row.recleanedAt,
     recurrenceCount: row.recurrenceCount,
     firstRecurrenceAt: row.firstRecurrenceAt,
@@ -112,6 +94,7 @@ export function summarize(cells: readonly RecontaminationCell[]): Recontaminatio
   const days = cells.flatMap((c) => (c.daysToFirstRecurrence === null ? [] : [c.daysToFirstRecurrence]));
   return {
     cellsCleaned: cells.length,
+    reportsHandled: cells.reduce((sum, c) => sum + c.reportsHandled, 0),
     cellsWithRecurrence: cells.filter((c) => c.recurrenceCount > 0).length,
     highRiskCells: cells.filter((c) => c.risk?.tier === "high").length,
     medianDaysToFirstRecurrence: median(days),
@@ -126,4 +109,8 @@ export function sortCells(cells: RecontaminationCell[]): RecontaminationCell[] {
     if (da !== db) return da - db;
     return (b.risk?.score ?? -1) - (a.risk?.score ?? -1);
   });
+}
+
+export function publicCell(cell: RecontaminationCell): RecontaminationCell {
+  return { ...cell, risk: cell.risk ? { tier: cell.risk.tier } : null };
 }

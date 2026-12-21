@@ -1,15 +1,14 @@
 import {
   daysBetween,
   median,
-  riskTier,
+  publicCell,
   sortCells,
   summarize,
   toCell,
-  topPercent,
   type RecontaminationRow,
 } from "../recontamination.logic";
 
-const CUTOFFS = { p50: 0.29, p90: 0.92 };
+const CUTOFFS = { version: "v", medium: 0.29, high: 0.92 };
 const cleanedAt = new Date("2026-11-01T10:00:00Z");
 
 function row(over: Partial<RecontaminationRow> = {}): RecontaminationRow {
@@ -19,12 +18,12 @@ function row(over: Partial<RecontaminationRow> = {}): RecontaminationRow {
     centerLng: 106.7,
     cleanedAt,
     outcome: "cleaned",
+    reportsHandled: 2,
     recleanedAt: null,
     recurrenceCount: 0,
     firstRecurrenceAt: null,
     riskCellKey: "250:1:1",
     riskScore: 0.5,
-    riskHigherShare: 0.3,
     ...over,
   };
 }
@@ -41,18 +40,17 @@ describe("daysBetween", () => {
   });
 });
 
-describe("riskTier / topPercent", () => {
-  it("places a score by the run's p50 / p90", () => {
-    expect(riskTier(0.95, CUTOFFS)).toBe("high");
-    expect(riskTier(0.92, CUTOFFS)).toBe("high");
-    expect(riskTier(0.5, CUTOFFS)).toBe("medium");
-    expect(riskTier(0.1, CUTOFFS)).toBe("low");
+describe("risk of a cell", () => {
+  it("names the tier by the shared thresholds", () => {
+    expect(toCell(row({ riskScore: 0.92 }), CUTOFFS).risk?.tier).toBe("high");
+    expect(toCell(row({ riskScore: 0.5 }), CUTOFFS).risk?.tier).toBe("medium");
+    expect(toCell(row({ riskScore: 0.1 }), CUTOFFS).risk?.tier).toBe("low");
   });
 
-  it("never shows top 0 %", () => {
-    expect(topPercent(0)).toBe(1);
-    expect(topPercent(0.061)).toBe(7);
-    expect(topPercent(1)).toBe(100);
+  it("shows only the tier publicly; the raw score stays for admins", () => {
+    const full = toCell(row({ riskScore: 0.95 }), CUTOFFS);
+    expect(full.risk).toEqual({ tier: "high", cellKey: "250:1:1", score: 0.95 });
+    expect(publicCell(full).risk).toEqual({ tier: "high" });
   });
 });
 
@@ -64,21 +62,22 @@ describe("toCell", () => {
 
   it("has no risk without an active run or a scored cell", () => {
     expect(toCell(row(), null).risk).toBeNull();
-    expect(toCell(row({ riskCellKey: null, riskScore: null, riskHigherShare: null }), CUTOFFS).risk).toBeNull();
+    expect(toCell(row({ riskCellKey: null, riskScore: null }), CUTOFFS).risk).toBeNull();
   });
 });
 
 describe("summarize / sortCells", () => {
   const cells = [
-    toCell(row({ cellKey: "a", riskScore: 0.95, riskHigherShare: 0.02 }), CUTOFFS),
+    toCell(row({ cellKey: "a", riskScore: 0.95 }), CUTOFFS),
     toCell(row({ cellKey: "b", recurrenceCount: 1, firstRecurrenceAt: new Date("2026-11-21T10:00:00Z") }), CUTOFFS),
     toCell(row({ cellKey: "c", recurrenceCount: 3, firstRecurrenceAt: new Date("2026-11-03T10:00:00Z") }), CUTOFFS),
-    toCell(row({ cellKey: "d", riskScore: 0.1, riskHigherShare: 0.9 }), CUTOFFS),
+    toCell(row({ cellKey: "d", riskScore: 0.1, reportsHandled: 5 }), CUTOFFS),
   ];
 
   it("counts cleaned, recurring and high-risk cells and the median delay", () => {
     expect(summarize(cells)).toEqual({
       cellsCleaned: 4,
+      reportsHandled: 11,
       cellsWithRecurrence: 2,
       highRiskCells: 1,
       medianDaysToFirstRecurrence: 11,

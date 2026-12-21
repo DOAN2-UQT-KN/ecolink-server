@@ -1,14 +1,15 @@
 import { CampaignStatus } from "@da2/constants";
 import prisma from "../../config/prisma.client";
 import { HttpError, HTTP_STATUS } from "../../constants/http-status";
+import { activeRiskThresholds } from "../risk_cell/risk-tier";
 import {
+  publicCell,
   sortCells,
   summarize,
   toCell,
   type RecontaminationCell,
   type RecontaminationRow,
   type RecontaminationSummary,
-  type RiskCutoffs,
 } from "./recontamination.logic";
 
 export interface CampaignRecontamination {
@@ -24,7 +25,8 @@ export interface CampaignRecontamination {
  * campaign, its cleanups or reports, and is separate from the 72 h result verification.
  */
 export const recontaminationService = {
-  async forCampaign(campaignId: string): Promise<CampaignRecontamination> {
+  /** `withScores`: admins also get each cell's raw model score. */
+  async forCampaign(campaignId: string, { withScores = false } = {}): Promise<CampaignRecontamination> {
     const campaign = await prisma.campaign.findFirst({
       where: { id: campaignId, deletedAt: null },
       select: { status: true },
@@ -34,10 +36,14 @@ export const recontaminationService = {
       throw new HttpError(HTTP_STATUS.CONFLICT.withMessage("Only a completed campaign has an after-cleanup status"));
     }
 
-    const run = await prisma.riskModelRun.findFirst({ where: { isActive: true }, select: { version: true } });
-    const [rows, cutoffs] = await Promise.all([cellRows(campaignId), run ? riskCutoffs(run.version) : null]);
-    const cells = sortCells(rows.map((r) => toCell(r, cutoffs)));
-    return { campaignId, riskModelVersion: run?.version ?? null, summary: summarize(cells), cells };
+    const [rows, thresholds] = await Promise.all([cellRows(campaignId), activeRiskThresholds()]);
+    const cells = sortCells(rows.map((r) => toCell(r, thresholds)));
+    return {
+      campaignId,
+      riskModelVersion: thresholds?.version ?? null,
+      summary: summarize(cells),
+      cells: withScores ? cells : cells.map(publicCell),
+    };
   },
 };
 
@@ -52,29 +58,26 @@ async function cellRows(campaignId: string): Promise<RecontaminationRow[]> {
     WITH c AS (
       SELECT "cell_key",
              max("cleaned_at") AS cleaned_at,
-             (array_agg("outcome" ORDER BY "cleaned_at" DESC))[1] AS outcome
+             (array_agg("outcome" ORDER BY "cleaned_at" DESC))[1] AS outcome,
+             sum("report_count")::int AS reports_handled
       FROM "grid_cell_cleanups"
       WHERE "campaign_id" = ${campaignId}::uuid
       GROUP BY "cell_key"
     ),
     run AS (
-      SELECT "version", "grid_size_m", "cell_count" FROM "risk_model_runs" WHERE "is_active" LIMIT 1
+      SELECT "version", "grid_size_m" FROM "risk_model_runs" WHERE "is_active" LIMIT 1
     )
     SELECT c."cell_key"            AS "cellKey",
            g."center_lat"          AS "centerLat",
            g."center_lng"          AS "centerLng",
            c.cleaned_at            AS "cleanedAt",
            c.outcome               AS "outcome",
+           c.reports_handled       AS "reportsHandled",
            nx.cleaned_at           AS "recleanedAt",
            rec.cnt                 AS "recurrenceCount",
            rec.first_at            AS "firstRecurrenceAt",
            rc."cell_key"           AS "riskCellKey",
-           rc."risk"               AS "riskScore",
-           CASE WHEN rc."cell_key" IS NULL THEN NULL
-                ELSE (SELECT count(*) FROM "risk_cells" h
-                      WHERE h."version" = rc."version" AND h."risk" > rc."risk")::float
-                     / GREATEST(run."cell_count", 1)
-           END                     AS "riskHigherShare"
+           rc."risk"               AS "riskScore"
     FROM c
     JOIN "grid_cells" g ON g."cell_key" = c."cell_key"
     LEFT JOIN LATERAL (
@@ -97,13 +100,4 @@ async function cellRows(campaignId: string): Promise<RecontaminationRow[]> {
     LEFT JOIN "risk_cells" rc
       ON rc."version" = run."version"
      AND rc."cell_key" = grid_cell_key(g."center_lat", g."center_lng", run."grid_size_m")`;
-}
-
-/** p50 and p90 of the run's scores: the cut-offs of the "medium" and "high" tiers. */
-async function riskCutoffs(version: string): Promise<RiskCutoffs | null> {
-  const [row] = await prisma.$queryRaw<{ p50: number | null; p90: number | null }[]>`
-    SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY "risk") AS p50,
-           percentile_cont(0.9) WITHIN GROUP (ORDER BY "risk") AS p90
-    FROM "risk_cells" WHERE "version" = ${version}`;
-  return row && row.p50 !== null && row.p90 !== null ? { p50: row.p50, p90: row.p90 } : null;
 }

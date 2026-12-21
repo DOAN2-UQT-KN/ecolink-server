@@ -10,7 +10,10 @@ export const recontaminationController = {
       const errors = validationResult(req);
       if (!errors.isEmpty()) return sendError(res, HTTP_STATUS.VALIDATION_ERROR, { errors: errors.array() });
       try {
-        return sendSuccess(res, HTTP_STATUS.OK, await recontaminationService.forCampaign(String(req.params.id)));
+        const view = await recontaminationService.forCampaign(String(req.params.id), {
+          withScores: req.user?.role?.toLowerCase() === "admin",
+        });
+        return sendSuccess(res, HTTP_STATUS.OK, view);
       } catch (error) {
         if (sendHttpErrorResponse(res, error)) return;
         throw error;
