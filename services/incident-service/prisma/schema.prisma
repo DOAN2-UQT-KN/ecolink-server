@@ -1946,6 +1946,41 @@ model RiskSiteVote {
   @@map("risk_site_votes")
 }
 
+/// One import of a dumpsite-risk `risk_grid.csv`. Imports are kept, never overwritten, so answers
+/// and outcomes can be checked against the scores that were live at the time.
+model RiskModelRun {
+  /// Free label given at import, e.g. "hcm-2026-11-08".
+  version    String   @id @db.VarChar(40)
+  /// Step of the model's grid (UTM 48N, same absolute grid as grid_cell_key()).
+  gridSizeM  Int      @map("grid_size_m")
+  cellCount  Int      @map("cell_count")
+  /// The one run the app reads; at most one row is true.
+  isActive   Boolean  @default(false) @map("is_active")
+  importedAt DateTime @default(now()) @map("imported_at")
+
+  cells RiskCell[]
+
+  @@map("risk_model_runs")
+}
+
+/// Score of one model grid cell in one run. `risk` is the model's relative score (0..1), not a probability.
+model RiskCell {
+  version   String @db.VarChar(40)
+  /// grid_cell_key(center, grid_size_m) of the run, e.g. "250:2684:4396".
+  cellKey   String @map("cell_key") @db.VarChar(48)
+  centerLat Float  @map("center_lat")
+  centerLng Float  @map("center_lng")
+  risk      Float
+  /// The model's input features for this cell (distances, counts, population), for explaining a score.
+  features  Json?
+
+  run RiskModelRun @relation(fields: [version], references: [version], onDelete: Cascade)
+
+  @@id([version, cellKey])
+  @@index([version, risk(sort: Desc)])
+  @@map("risk_cells")
+}
+
 /// "Cảm ơn đội dọn" on a completed campaign (specs/019-newsfeed): one per user, no points.
 model CampaignThanks {
   campaignId String   @map("campaign_id") @db.Uuid
