@@ -9,6 +9,7 @@ import {
   enqueueReportInReviewWebsiteNotification,
   enqueueReportRejectedWebsiteNotification,
 } from "../report/report-status-notify.client";
+import { recontaminationNotifyService } from "../recontamination/recontamination-notify.service";
 
 /** Subset of the REPORT_VERIFIED payload (contracts/events.md) this publisher reads. */
 interface ReportVerifiedPayload {
@@ -28,6 +29,12 @@ interface ReportVerifiedPayload {
 export class ReportVerifiedPublisher implements OutboxPublisher {
   async publish(event: OutboxEventMessage): Promise<void> {
     const p = (event.payload ?? {}) as ReportVerifiedPayload;
+    // UC03, first: it reads is_verify itself and is idempotent (dedup keys), so a retry after a
+    // failure below repeats nothing.
+    // Not gated on statusChanged: a report accepted again (e.g. admin verify) may only now be verified.
+    if (p.reportId && p.reportStatus === REPORT_STATUS_ACCEPTED) {
+      await recontaminationNotifyService.onReportVerified(p.reportId);
+    }
     if (p.statusChanged !== true || !p.userId || !p.reportId) return;
 
     const base = { userId: p.userId, reportId: p.reportId, reportTitle: p.reportTitle ?? "" };
