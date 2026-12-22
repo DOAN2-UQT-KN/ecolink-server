@@ -11,6 +11,12 @@ declare global {
   }
 }
 
+/** TEMP-ADMIN-OPEN: remove before release. Local only: every signed-in user counts as admin. */
+const openAdmin = (user: TokenPayload): TokenPayload =>
+  process.env.ADMIN_CHECK_OFF === "true" && process.env.NODE_ENV !== "production"
+    ? { ...user, role: "ADMIN" }
+    : user;
+
 /**
  * Middleware to authenticate JWT token
  */
@@ -31,7 +37,7 @@ export const authenticate = (
     }
 
     // Verify token
-    const decoded = verifyToken(token.trim());
+    const decoded = openAdmin(verifyToken(token.trim())); // TEMP-ADMIN-OPEN
 
     // Attach user to request
     req.user = decoded;
@@ -57,10 +63,23 @@ export const optionalAuthenticate = (
       ? authHeader.substring(7)
       : req.cookies?.accessToken;
     if (token) {
-      req.user = verifyToken(token.trim());
+      req.user = openAdmin(verifyToken(token.trim())); // TEMP-ADMIN-OPEN
     }
   } catch {
     // An expired or bad token on a public page just means "anonymous".
+  }
+  next();
+};
+
+/** Admin only; goes after `authenticate`. */
+export const requireAdmin = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void => {
+  if (req.user?.role?.toLowerCase() !== "admin") {
+    sendError(res, HTTP_STATUS.FORBIDDEN);
+    return;
   }
   next();
 };

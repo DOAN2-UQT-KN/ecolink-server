@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate, optionalAuthenticate } from "../../middleware/auth.middleware";
+import { authenticate, optionalAuthenticate, requireAdmin } from "../../middleware/auth.middleware";
 import { riskSiteController } from "./risk-site.controller";
 
 const router = Router();
@@ -55,5 +55,13 @@ export const adminRiskSiteRouter = Router();
  * @access  Private (admin)
  */
 adminRiskSiteRouter.get("/", authenticate, riskSiteController.adminList);
+
+/**
+ * @route   GET /api/v1/admin/risk-sites/effectiveness
+ * @desc    How a published run compares with verified reports, its own spots and on-site answers, per
+ *          level; a share is null under min_records. Query: version (default: active, else newest).
+ * @access  Private (admin)
+ */
+adminRiskSiteRouter.get("/effectiveness", authenticate, requireAdmin, riskSiteController.effectiveness);
 
 export default router;

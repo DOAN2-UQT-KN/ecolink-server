@@ -36,18 +36,24 @@ class InAppNotificationChannel implements NotificationChannelStrategy {
       },
     };
 
-    const notification = await prisma.notification.create({
-      data: {
-        userId: job.userId,
-        type: NotificationType.WEBSITE,
-        kind: job.kind,
-        title: bilingual.en.title,
-        body: bilingual.en.body,
-        htmlBody: null,
-        payload: payloadWithLocales as object,
-        readAt: null,
-      },
-    });
+    const data = {
+      userId: job.userId,
+      type: NotificationType.WEBSITE,
+      kind: job.kind,
+      title: bilingual.en.title,
+      body: bilingual.en.body,
+      htmlBody: null,
+      payload: payloadWithLocales as object,
+      readAt: null,
+    };
+    // A concurrent duplicate fails on the unique index; the queue retry then finds the row.
+    const notification = job.dedupKey
+      ? await prisma.notification.upsert({
+          where: { dedupKey: job.dedupKey },
+          create: { ...data, dedupKey: job.dedupKey },
+          update: {},
+        })
+      : await prisma.notification.create({ data });
 
     return { notification };
   }

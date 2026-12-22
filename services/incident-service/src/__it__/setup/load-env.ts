@@ -9,6 +9,8 @@ const { databaseUrl } = JSON.parse(readFileSync(IT_DB_FILE, "utf8")) as {
 };
 
 process.env.DATABASE_URL = databaseUrl;
+// TEMP-ADMIN-OPEN: remove before release. Keeps a local .env from opening the admin routes in tests.
+process.env.ADMIN_CHECK_OFF = "false";
 process.env.NODE_ENV = process.env.NODE_ENV ?? "test";
 // Default internal key; individual relay tests point REWARD_SERVICE_URL at the
 // in-process mock and reuse this key.

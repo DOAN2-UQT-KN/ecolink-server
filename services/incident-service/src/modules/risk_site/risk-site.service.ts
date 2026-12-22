@@ -4,7 +4,7 @@ import prisma from "../../config/prisma.client";
 import { HttpError, HTTP_STATUS } from "../../constants/http-status";
 import { haversineKm } from "../campaign/campaign-submit-validation";
 import { organizationMemberRepository } from "../organization/organization_member.repository";
-import { activeRiskThresholds, riskTier, type RiskThresholds, type RiskTier } from "../risk_cell/risk-tier";
+import { activeRiskThresholds, riskTier, runRiskThresholds, type RiskThresholds, type RiskTier } from "../risk_cell/risk-tier";
 import { pickPrompts, type PromptCandidate } from "./risk-prompt";
 import { resolveCellVerdict, type CellAnswer, type CellVerdictStatus, type RiskVerdict } from "./risk-cell-verdict";
 
@@ -29,6 +29,18 @@ async function requireActive(): Promise<RiskThresholds & { gridSizeM: number }> 
   if (!t) throw new HttpError(NO_ACTIVE_RUN);
   const run = await prisma.riskModelRun.findUniqueOrThrow({ where: { version: t.version }, select: { gridSizeM: true } });
   return { ...t, gridSizeM: run.gridSizeM };
+}
+
+/** A forecast effectiveness figure resting on fewer records than this gets no share. */
+const MIN_RECORDS = 30;
+const TIERS: readonly RiskTier[] = ["high", "medium", "low"];
+const shareOf = (count: number, records: number) => (records < MIN_RECORDS ? null : count / records);
+
+/** Records per level, with each level's share of their total. */
+function levelShares(rows: readonly { tier: string; count: number }[]) {
+  const counts = TIERS.map((level) => ({ level, count: rows.find((r) => r.tier === level)?.count ?? 0 }));
+  const total = counts.reduce((sum, c) => sum + c.count, 0);
+  return { recordCount: total, levels: counts.map((c) => ({ ...c, share: shareOf(c.count, total) })) };
 }
 
 const cellId = (version: string | null, cellKey: string) => `${version ?? ""}|${cellKey}`;
@@ -68,8 +80,10 @@ export const riskSiteService = {
       SELECT c.cell_key, c.center_lat, c.center_lng, c.risk,
              ST_Distance(ST_SetSRID(ST_MakePoint(c.center_lng, c.center_lat), 4326)::geography,
                          ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography) AS distance_m,
-             EXISTS (SELECT 1 FROM risk_cell_verification_requests q
-                     WHERE q.version = c.version AND q.cell_key = c.cell_key) AS has_request,
+             (EXISTS (SELECT 1 FROM risk_cell_verification_requests q
+                      WHERE q.version = c.version AND q.cell_key = c.cell_key)
+              OR EXISTS (SELECT 1 FROM area_verification_invitations i
+                         WHERE i.version = c.version AND c.cell_key = ANY(i.cell_keys))) AS has_request,
              (SELECT count(*)::int FROM risk_cell_reports p
               WHERE p.version = c.version AND p.cell_key = c.cell_key) AS report_count
       FROM risk_cells c
@@ -96,6 +110,27 @@ export const riskSiteService = {
       const r = byKey.get(c.cellKey)!;
       return { cellKey: c.cellKey, version: t.version, latitude: r.center_lat, longitude: r.center_lng, distanceM: Math.round(c.distanceM) };
     });
+  },
+
+  /**
+   * The High cells of an area in run `t`, counted once each by what is known about them. `openKeys`
+   * are the ones still left to verify; a report without a verdict counts as with trash.
+   */
+  async areaSpots(areaId: number, t: RiskThresholds, db: Db = prisma) {
+    const cells = await db.riskCell.findMany({
+      where: { version: t.version, areaId, risk: { gte: t.high } },
+      select: { cellKey: true, _count: { select: { reports: true } } },
+    });
+    const answers = await answersOf(db, cells.map((c) => ({ version: t.version, cellKey: c.cellKey })));
+    const spots = { openKeys: [] as string[], hasTrash: 0, noTrash: 0, disputed: 0 };
+    for (const c of cells) {
+      const status = resolveCellVerdict(answers.get(cellId(t.version, c.cellKey)) ?? []);
+      if (isOpen(status, c._count.reports)) spots.openKeys.push(c.cellKey);
+      else if (status === "no_trash") spots.noTrash++;
+      else if (status === "disputed") spots.disputed++;
+      else spots.hasTrash++;
+    }
+    return spots;
   },
 
   /** High cells of the active run for the map, with the caller's own answer when signed in. */
@@ -256,6 +291,66 @@ export const riskSiteService = {
       page: input.page,
       limit: input.limit,
       totalPages: Math.ceil(total / input.limit),
+    };
+  },
+
+  /**
+   * How a published run (`version`, else the active one, else the newest) compares with what happened:
+   * verified reports of its period per level (those its own prompts led to left out), all its cells
+   * per level as the baseline, and the on-site answers per level.
+   */
+  async effectiveness(version?: string) {
+    const published = await prisma.riskModelRun.findMany({
+      where: { publishedAt: { not: null } },
+      orderBy: { publishedAt: "desc" },
+      select: { version: true, publishedAt: true, isActive: true, gridSizeM: true },
+    });
+    const runs = published.map((r, i) => ({
+      version: r.version,
+      publishedAt: r.publishedAt!,
+      publishedUntil: published[i - 1]?.publishedAt ?? null,
+      isActive: r.isActive,
+    }));
+    const run = version
+      ? published.find((r) => r.version === version)
+      : (published.find((r) => r.isActive) ?? published[0]);
+    if (!run) {
+      if (version) throw new HttpError(HTTP_STATUS.NOT_FOUND.withMessage("Published risk model run not found"));
+      return { runs, version: null, minRecords: MIN_RECORDS, reports: null, spots: null, answers: null };
+    }
+    const next = published[published.indexOf(run) - 1];
+    const t = await runRiskThresholds(run.version);
+    const tier = Prisma.sql`CASE WHEN c.risk >= ${t.high} THEN 'high' WHEN c.risk >= ${t.medium} THEN 'medium' ELSE 'low' END`;
+
+    const [reports, spots, answers] = await Promise.all([
+      prisma.$queryRaw<{ tier: string; count: number }[]>(Prisma.sql`
+        SELECT ${tier} AS tier, count(*)::int AS count
+        FROM reports r
+        JOIN risk_cells c ON c.version = ${run.version}
+                         AND c.cell_key = grid_cell_key(r.latitude, r.longitude, ${run.gridSizeM}::int)
+        WHERE r.is_verify AND r.deleted_at IS NULL AND r.status <> 2
+          AND r.created_at >= (SELECT published_at FROM risk_model_runs WHERE version = ${run.version})
+          ${next ? Prisma.sql`AND r.created_at < (SELECT published_at FROM risk_model_runs WHERE version = ${next.version})` : Prisma.empty}
+          AND NOT EXISTS (SELECT 1 FROM risk_cell_reports p WHERE p.report_id = r.id AND p.version = c.version)
+        GROUP BY 1`),
+      prisma.$queryRaw<{ tier: string; count: number }[]>(Prisma.sql`
+        SELECT ${tier} AS tier, count(*)::int AS count FROM risk_cells c WHERE c.version = ${run.version} GROUP BY 1`),
+      prisma.$queryRaw<{ tier: string; count: number; trash: number }[]>(Prisma.sql`
+        SELECT prompted_tier AS tier, count(*)::int AS count, (count(*) FILTER (WHERE verdict = 'yes'))::int AS trash
+        FROM risk_site_votes WHERE model_version = ${run.version} GROUP BY 1`),
+    ]);
+    return {
+      runs,
+      version: run.version,
+      minRecords: MIN_RECORDS,
+      reports: levelShares(reports),
+      spots: levelShares(spots),
+      answers: TIERS.map((level) => {
+        const row = answers.find((a) => a.tier === level);
+        const recordCount = row?.count ?? 0;
+        const trashCount = row?.trash ?? 0;
+        return { level, recordCount, trashCount, share: shareOf(trashCount, recordCount) };
+      }),
     };
   },
 

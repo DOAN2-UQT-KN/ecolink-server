@@ -161,13 +161,18 @@ export class UserService {
         return toUserResponse(user, { includeLocation: true });
     }
 
-    /** Internal: return user ids that have not opted out of this notification kind. */
+    /**
+     * Internal: return user ids that have not opted out of this notification kind.
+     * Unknown, deleted and non-active accounts are kept unless `activeOnly` is set.
+     */
     async filterUserIdsForNotificationKind(params: {
         userIds: string[];
         kind: string;
+        activeOnly?: boolean;
     }): Promise<string[]> {
         const rows = await userRepository.findNotificationPrefsByIds(
             params.userIds,
+            params.activeOnly,
         );
         const prefById = new Map(
             rows.map((r) => [
@@ -176,6 +181,7 @@ export class UserService {
             ]),
         );
         return params.userIds.filter((uid) => {
+            if (params.activeOnly && !prefById.has(uid)) return false;
             const prefs =
                 prefById.get(uid) ?? mergeNotificationPreferences(null);
             return isNotificationEnabledForUser(prefs, params.kind);
@@ -258,6 +264,12 @@ export class UserService {
             params.longitude,
             params.latitude,
         );
+    }
+
+    async findUserIdsInPolygonsForInternal(
+        polygons: [number, number][][],
+    ): Promise<string[]> {
+        return userRepository.findActiveUserIdsInPolygons(polygons);
     }
 
     async findUserIdsNearPointForInternal(params: {

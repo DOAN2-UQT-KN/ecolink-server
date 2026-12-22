@@ -300,7 +300,11 @@ export async function fetchOrganizationOwnersByUserIds(
       }
     });
   } catch (e) {
-    console.error("[identity-user.client] fetchOrganizationOwnersByUserIds:", e);
+    console.error(
+      "[identity-user.client] fetchOrganizationOwnersByUserIds:",
+      e instanceof Error ? e.message : String(e),
+      (e as { response?: { status?: number } }).response?.status,
+    );
   }
   return out;
 }
@@ -427,6 +431,25 @@ export async function fetchUserIdsNearPoint(params: {
 
 const INTERNAL_NOTIFICATION_FILTER_MAX = 500;
 
+/** One batch after another; `readIds` decides what a malformed answer means. */
+function filterUserIdsInBatches(
+  body: { userIds: string[]; kind: string; activeOnly?: true },
+  readIds: (envelope: unknown) => string[],
+): Promise<string[]> {
+  return identityCircuit().run(async () => {
+    const client = getClient();
+    const enabled: string[] = [];
+    for (let i = 0; i < body.userIds.length; i += INTERNAL_NOTIFICATION_FILTER_MAX) {
+      const { data } = await client.post(
+        "/internal/v1/users/notification-prefs/filter",
+        { ...body, userIds: body.userIds.slice(i, i + INTERNAL_NOTIFICATION_FILTER_MAX) },
+      );
+      enabled.push(...readIds(data));
+    }
+    return enabled;
+  });
+}
+
 /**
  * Returns subset of `userIds` that have not opted out of `kind` (identity internal).
  * On misconfiguration or error, returns all input ids (fail-open for delivery).
@@ -450,35 +473,74 @@ export async function filterUserIdsForNotificationKind(params: {
   }
 
   try {
-    return await identityCircuit().run(async () => {
-      const client = axios.create({
-        baseURL: baseURL.replace(/\/$/, ""),
-        timeout: 10_000,
-        headers: { "x-internal-api-key": key },
-      });
-
-      const enabled: string[] = [];
-      for (let i = 0; i < unique.length; i += INTERNAL_NOTIFICATION_FILTER_MAX) {
-        const chunk = unique.slice(i, i + INTERNAL_NOTIFICATION_FILTER_MAX);
-        const { data } = await client.post<
-          SuccessEnvelope<{ userIds?: unknown }>
-        >("/internal/v1/users/notification-prefs/filter", {
-          userIds: chunk,
-          kind: params.kind,
-        });
-        for (const id of pickUserIdsFromEnvelope(data?.data)) {
-          enabled.push(id);
-        }
-      }
-      return enabled;
-    });
+    return await filterUserIdsInBatches(
+      { userIds: unique, kind: params.kind },
+      (envelope) => pickUserIdsFromEnvelope((envelope as SuccessEnvelope<unknown>)?.data),
+    );
   } catch (e) {
     console.error(
       "[identity-user.client] filterUserIdsForNotificationKind:",
-      e,
+      e instanceof Error ? e.message : String(e),
+      (e as { response?: { status?: number } }).response?.status,
     );
     return unique;
   }
+}
+
+/** Unlike `pickUserIdsFromEnvelope`, never reads a malformed answer as "nobody". */
+function readUserIdsStrict(envelope: unknown): string[] {
+  const { success, data } = (envelope ?? {}) as SuccessEnvelope<Record<string, unknown>>;
+  const ids = data?.user_ids ?? data?.userIds;
+  if (
+    success !== true ||
+    !Array.isArray(ids) ||
+    !ids.every((id): id is string => typeof id === "string")
+  ) {
+    throw new Error("unexpected response body");
+  }
+  return ids;
+}
+
+/** An axios error carries the request (ids, polygons, API key), so only its message is kept. */
+async function withoutRequestData<T>(label: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    throw new Error(`${label}: ${e instanceof Error ? e.message : "unknown error"}`);
+  }
+}
+
+/**
+ * Active users whose saved location is inside any ring of [lng, lat] points (identity-service:
+ * at most 20 closed rings of 3,000 points, 100 KB). Throws on any failure: an empty array means
+ * nobody is there.
+ */
+export async function fetchActiveUserIdsInPolygonsStrict(
+  polygons: [number, number][][],
+): Promise<string[]> {
+  return withoutRequestData("Identity ids-in-polygons", () =>
+    identityCircuit().run(async () => {
+      const { data } = await getClient().post("/internal/v1/users/ids-in-polygons", { polygons });
+      return readUserIdsStrict(data);
+    }),
+  );
+}
+
+/**
+ * The users with an active account who have not opted out of `kind`. Throws on any failure,
+ * also when only one batch fails.
+ */
+export async function filterActiveUserIdsForNotificationKindStrict(params: {
+  userIds: string[];
+  kind: string;
+}): Promise<string[]> {
+  const userIds = filterUserIdsForIdentityInternalApi(params.userIds);
+  if (userIds.length === 0) {
+    return [];
+  }
+  return withoutRequestData("Identity notification-prefs filter", () =>
+    filterUserIdsInBatches({ userIds, kind: params.kind, activeOnly: true }, readUserIdsStrict),
+  );
 }
 
 /** What a result-verification vote's weight depends on (identity `POST /users/vote-profile`). */

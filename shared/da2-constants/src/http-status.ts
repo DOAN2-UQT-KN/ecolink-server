@@ -287,6 +287,26 @@ export const HTTP_STATUS = {
     "This invitation is no longer active",
     "INVITATION_NOT_ACTIVE",
   ),
+  AREA_SUPPORT_NOT_SENT: createStatus(
+    409,
+    "No support request was sent",
+    "AREA_SUPPORT_NOT_SENT",
+  ),
+  AREA_INVITE_COOLDOWN: createStatus(
+    409,
+    "This area was already invited to verify in the last 7 days",
+    "AREA_INVITE_COOLDOWN",
+  ),
+  AREA_NO_SPOT_TO_VERIFY: createStatus(
+    409,
+    "There is no spot left to verify in this area",
+    "AREA_NO_SPOT_TO_VERIFY",
+  ),
+  RESIDENT_LOOKUP_UNAVAILABLE: createStatus(
+    503,
+    "Nearby residents could not be read; nothing was sent",
+    "RESIDENT_LOOKUP_UNAVAILABLE",
+  ),
   INVITEE_NOT_AVAILABLE: createStatus(
     422,
     "This account cannot be invited",

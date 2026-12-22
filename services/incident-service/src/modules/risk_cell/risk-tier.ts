@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import prisma from "../../config/prisma.client";
 
 /**
@@ -25,16 +26,25 @@ export function riskTier(risk: number, t: Pick<RiskThresholds, "high" | "medium"
 const cache = new Map<string, RiskThresholds>();
 
 /** Thresholds of the active run, or null when no run is active. */
-export async function activeRiskThresholds(): Promise<RiskThresholds | null> {
-  const run = await prisma.riskModelRun.findFirst({ where: { isActive: true }, select: { version: true } });
-  if (!run) return null;
-  const hit = cache.get(run.version);
+export async function activeRiskThresholds(
+  db: Prisma.TransactionClient = prisma,
+): Promise<RiskThresholds | null> {
+  const run = await db.riskModelRun.findFirst({ where: { isActive: true }, select: { version: true } });
+  return run ? runRiskThresholds(run.version, db) : null;
+}
+
+/** Thresholds of any imported run that has cells. */
+export async function runRiskThresholds(
+  version: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<RiskThresholds> {
+  const hit = cache.get(version);
   if (hit) return hit;
-  const [row] = await prisma.$queryRaw<{ high: number; medium: number }[]>`
+  const [row] = await db.$queryRaw<{ high: number; medium: number }[]>`
     SELECT percentile_disc(0.9) WITHIN GROUP (ORDER BY risk) AS high,
            percentile_disc(0.5) WITHIN GROUP (ORDER BY risk) AS medium
-    FROM risk_cells WHERE version = ${run.version}`;
-  const t = { version: run.version, high: row.high, medium: row.medium };
-  cache.set(run.version, t);
+    FROM risk_cells WHERE version = ${version}`;
+  const t = { version, high: row.high, medium: row.medium };
+  cache.set(version, t);
   return t;
 }

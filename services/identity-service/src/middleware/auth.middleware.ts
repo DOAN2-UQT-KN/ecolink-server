@@ -11,6 +11,12 @@ declare global {
   }
 }
 
+/** TEMP-ADMIN-OPEN: remove before release. Local only: every signed-in user counts as admin. */
+const openAdmin = (user: TokenPayload): TokenPayload =>
+  process.env.ADMIN_CHECK_OFF === "true" && process.env.NODE_ENV !== "production"
+    ? { ...user, role: "ADMIN" }
+    : user;
+
 /**
  * Middleware to authenticate JWT token
  */
@@ -32,7 +38,7 @@ export const authenticate = (
     }
 
     // Verify token
-    const decoded = verifyToken(token);
+    const decoded = openAdmin(verifyToken(token)); // TEMP-ADMIN-OPEN
 
     // Attach user to request
     req.user = decoded;

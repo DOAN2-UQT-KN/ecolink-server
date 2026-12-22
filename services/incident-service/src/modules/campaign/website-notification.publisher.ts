@@ -27,13 +27,13 @@ function parsePayload(raw: unknown): WebsiteNotificationPayload {
 /**
  * Sends an in-app notification written by a business transaction, so it is not lost when
  * notification-service is down or rejects the kind. Throwing makes the relay retry with backoff;
- * a retry may repeat the notification for users the failed attempt already reached.
+ * the event id keys each user's notification, so a retry does not repeat it (emails may repeat).
  */
 export class WebsiteNotificationPublisher implements OutboxPublisher {
   async publish(event: OutboxEventMessage): Promise<void> {
     const { kind, userIds, payload, email } = parsePayload(event.payload);
     if (userIds.length === 0) return;
-    await enqueueWebsiteNotificationsToUsers({ kind, userIds, payload });
+    await enqueueWebsiteNotificationsToUsers({ kind, userIds, payload, eventId: event.id });
     if (email) {
       await Promise.all(userIds.map((userId) => enqueueEmailToUser(kind, userId, payload)));
     }

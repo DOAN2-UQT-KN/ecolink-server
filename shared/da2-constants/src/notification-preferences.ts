@@ -53,6 +53,8 @@ const ADMIN_ONLY_NOTIFICATION_KINDS = new Set([
   "SOS_EXPIRED",
   "SOS_NO_LONGER_NEEDED",
   "SOS_ABUSE_REVIEW",
+  // Admin area dashboard: an organization's owners must hear that support is asked for.
+  "AREA_SUPPORT_REQUEST",
   "ORGANIZATION_CONTACT_VERIFY",
   "ORGANIZATION_APPROVED",
   "ORGANIZATION_REJECTED",
@@ -99,6 +101,8 @@ export function notificationKindToPreferenceKey(
     // SOS sent to "available" volunteers of other campaigns.
     case "SOS_HELP_INVITE":
     case "SOS_HAZARD_WARNING":
+    // Admin area dashboard: residents near an area are asked to check its forecast spots.
+    case "AREA_VERIFY_INVITE":
       return "campaignNearbyVerify";
     case "CAMPAIGN_DONE":
       return "campaignDone";

@@ -1,3 +1,6 @@
+// TEMP-ADMIN-OPEN: remove before release. Keeps a local .env from opening the admin routes in tests.
+process.env.ADMIN_CHECK_OFF = "false";
+
 /** @type {import('ts-jest').JestConfigWithTsJest} */
 module.exports = {
   preset: "ts-jest",

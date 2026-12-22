@@ -20,6 +20,7 @@ import adminMediaRoutes from "./modules/admin_media/admin-media.routes";
 import gridCellAdminRoutes from "./modules/grid_cell/grid-cell-admin.routes";
 import riskSiteRoutes, { adminRiskSiteRouter } from "./modules/risk_site/risk-site.routes";
 import feedRoutes from "./modules/feed/feed.routes";
+import areaRoutes from "./modules/area/area.routes";
 import { errorHandler } from "./middleware/error.middleware";
 import {
   camelCaseRequestBody,
@@ -42,6 +43,7 @@ const swaggerRouteFiles = routeModulesFrom(__dirname, [
   "modules/admin_media/admin-media.routes",
   "modules/grid_cell/grid-cell-admin.routes",
   "modules/risk_site/risk-site.routes",
+  "modules/area/area.routes",
 ]);
 
 // Middleware
@@ -97,6 +99,7 @@ app.use("/api/v1/admin/grid-cells", gridCellAdminRoutes);
 app.use("/api/v1/risk-sites", riskSiteRoutes);
 app.use("/api/v1/feed", feedRoutes);
 app.use("/api/v1/admin/risk-sites", adminRiskSiteRouter);
+app.use("/api/v1/admin/areas", areaRoutes);
 app.use("/internal/v1", internalRoutes);
 
 // Error handling

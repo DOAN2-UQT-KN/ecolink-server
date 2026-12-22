@@ -3,7 +3,13 @@ import { GlobalStatus } from "../constants/status.enum";
 import type { OutboxEventType } from "./outbox.types";
 
 export interface OutboxEventInput {
-  aggregateType: "report" | "campaign" | "vote" | "organization_application";
+  aggregateType:
+    | "report"
+    | "campaign"
+    | "vote"
+    | "organization_application"
+    | "area_support_request"
+    | "area_verification_invitation";
   aggregateId: string;
   eventType: OutboxEventType;
   payload: Prisma.InputJsonValue;

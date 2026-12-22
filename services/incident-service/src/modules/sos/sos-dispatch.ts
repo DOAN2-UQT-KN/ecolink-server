@@ -2,7 +2,6 @@ import { Prisma, type Sos } from "@prisma/client";
 import {
   CampaignStatus,
   SOS_DAILY_INVITES,
-  SOS_NEARBY_ORG_RADIUS_KM,
   SOS_RESPONDER_STATUS,
   SOS_TYPE,
 } from "@da2/constants";
@@ -11,6 +10,7 @@ import { OutboxEventType } from "../../outbox/outbox.types";
 import { getCampaignAdminNotifyUserIds } from "../campaign/campaign-completion-admin-notify.config";
 import { campaignTitleNotificationPayload } from "../campaign/campaign-i18n";
 import { managerRecipients } from "../campaign/campaign_registration/staffing-shared";
+import { organizationIdsNear } from "../organization/nearby-organizations";
 import { organizationMemberRepository } from "../organization/organization_member.repository";
 import { frontendBaseUrl } from "../organization_application/organization-application-urls";
 
@@ -252,28 +252,9 @@ export async function inviteAvailableVolunteers(
  * upcoming / active campaigns, within 5 km.
  */
 export async function nearbyOrganizationIds(tx: Tx, sos: Sos, organizationId: string): Promise<string[]> {
-  const metres = SOS_NEARBY_ORG_RADIUS_KM * 1000;
   const here = Prisma.sql`ST_SetSRID(ST_MakePoint(${sos.longitude}, ${sos.latitude}), 4326)::geography`;
-  const rows = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT o.id
-    FROM organizations o
-    WHERE o.deleted_at IS NULL
-      AND o.status = 1
-      AND o.id <> ${organizationId}::uuid
-      AND (
-        (o.latitude IS NOT NULL AND o.longitude IS NOT NULL
-          AND ST_DWithin(ST_SetSRID(ST_MakePoint(o.longitude, o.latitude), 4326)::geography, ${here}, ${metres}))
-        OR EXISTS (
-          SELECT 1
-          FROM campaigns c
-          JOIN campaign_meeting_points mp ON mp.campaign_id = c.id AND mp.deleted_at IS NULL
-          WHERE c.organization_id = o.id
-            AND c.deleted_at IS NULL
-            AND c.status IN (${CampaignStatus.UPCOMING}, ${CampaignStatus.ACTIVE})
-            AND ST_DWithin(ST_SetSRID(ST_MakePoint(mp.longitude, mp.latitude), 4326)::geography, ${here}, ${metres})
-        )
-      )`;
-  return rows.map((r) => r.id);
+  const ids = await organizationIdsNear(tx, here, [CampaignStatus.UPCOMING, CampaignStatus.ACTIVE]);
+  return ids.filter((id) => id !== organizationId);
 }
 
 /**

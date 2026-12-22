@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { body, param, validationResult } from "express-validator";
 import { HTTP_STATUS, sendError, sendSuccess } from "../constants/http-status";
@@ -279,6 +280,61 @@ router.post(
   },
 );
 
+/** For requests about residents: never the error object, which can carry ids or positions. */
+function logMessageOnly(label: string, error: unknown): void {
+  // A Prisma validation message quotes the query arguments, so only its name is safe.
+  const message =
+    error instanceof Prisma.PrismaClientValidationError
+      ? error.name
+      : error instanceof Error
+        ? error.message
+        : "Unknown error";
+  console.error(label, HTTP_STATUS.INTERNAL_SERVER_ERROR.status, message);
+}
+
+const isCoordinate = (value: unknown, max: number): boolean =>
+  typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= max;
+
+function isPolygonList(value: unknown): value is [number, number][][] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= 20 &&
+    value.every(
+      (ring) =>
+        Array.isArray(ring) &&
+        ring.length >= 4 &&
+        ring.length <= 3000 &&
+        ring.every(
+          (point) =>
+            Array.isArray(point) &&
+            point.length === 2 &&
+            isCoordinate(point[0], 180) &&
+            isCoordinate(point[1], 90),
+        ),
+    )
+  );
+}
+
+/**
+ * Incident-service: ids of active users whose saved location is inside any of the polygons
+ * (closed outer rings of [lng, lat]). Checked by hand: express-validator errors echo the value.
+ */
+router.post("/users/ids-in-polygons", async (req, res): Promise<void> => {
+  const { polygons } = req.body as { polygons?: unknown };
+  if (!isPolygonList(polygons)) {
+    sendError(res, HTTP_STATUS.VALIDATION_ERROR);
+    return;
+  }
+  try {
+    const userIds = await userService.findUserIdsInPolygonsForInternal(polygons);
+    sendSuccess(res, HTTP_STATUS.OK, { userIds });
+  } catch (error) {
+    logMessageOnly("Internal users ids-in-polygons error:", error);
+    sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR);
+  }
+});
+
 /**
  * Incident-service: all users with Haversine distance (m) from a point (debug on campaign create).
  */
@@ -394,13 +450,15 @@ router.post(
 );
 
 /**
- * Incident-service: filter user ids that opted in for a notification kind.
+ * Incident-service: filter user ids that opted in for a notification kind. `activeOnly` also
+ * drops unknown, deleted and non-active accounts.
  */
 router.post(
   "/users/notification-prefs/filter",
   body("userIds").isArray({ min: 1, max: 500 }),
   body("userIds.*").isUUID("loose"),
   body("kind").isString().notEmpty(),
+  body("activeOnly").optional().isBoolean({ strict: true }),
   async (req, res): Promise<void> => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -408,19 +466,21 @@ router.post(
       return;
     }
 
-    const { userIds, kind } = req.body as {
+    const { userIds, kind, activeOnly } = req.body as {
       userIds: string[];
       kind: string;
+      activeOnly?: boolean;
     };
 
     try {
       const enabledUserIds = await userService.filterUserIdsForNotificationKind({
         userIds,
         kind,
+        activeOnly,
       });
       sendSuccess(res, HTTP_STATUS.OK, { userIds: enabledUserIds });
     } catch (error) {
-      console.error("Internal notification-prefs filter error:", error);
+      logMessageOnly("Internal notification-prefs filter error:", error);
       sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR);
     }
   },

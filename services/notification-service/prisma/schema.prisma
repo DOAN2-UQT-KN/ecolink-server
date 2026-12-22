@@ -97,6 +97,8 @@ enum NotificationKind {
   SOS_ABUSE_REVIEW
   /// No longer sent; kept so notifications already stored with it can still be read.
   CAMPAIGN_RECONTAMINATION_RISK
+  AREA_SUPPORT_REQUEST
+  AREA_VERIFY_INVITE
 }
 
 model Notification {
@@ -110,6 +112,8 @@ model Notification {
   payload  Json              @default("{}")
   readAt   DateTime?
   createdAt DateTime         @default(now())
+  /// Set by callers that may deliver a job twice; one notification per key.
+  dedupKey String?           @unique @db.VarChar(100)
 
   @@index([userId, type, createdAt(sort: Desc)])
   @@index([type, createdAt(sort: Desc)])

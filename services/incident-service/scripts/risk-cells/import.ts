@@ -55,15 +55,15 @@ async function main(): Promise<void> {
         // Keys come from the DB's grid_cell_key() so they match grid_cells exactly; two centres in one
         // key (a wrong --grid-size) break the primary key and abort the import.
         await tx.$executeRaw(Prisma.sql`
-          INSERT INTO "risk_cells" ("version", "cell_key", "center_lat", "center_lng", "risk", "features")
-          SELECT ${version}, grid_cell_key(t.lat, t.lng, ${gridSizeM}::int), t.lat, t.lng, t.risk, t.features
+          INSERT INTO "risk_cells" ("version", "cell_key", "center_lat", "center_lng", "risk", "features", "area_id")
+          SELECT ${version}, grid_cell_key(t.lat, t.lng, ${gridSizeM}::int), t.lat, t.lng, t.risk, t.features, area_id_at(t.lat, t.lng)
           FROM unnest(${b.map((c) => c.lat)}::float8[], ${b.map((c) => c.lng)}::float8[],
                       ${b.map((c) => c.risk)}::float8[], ${b.map((c) => JSON.stringify(c.features))}::jsonb[])
                AS t(lat, lng, risk, features)`);
       }
       if (activate) {
         await tx.riskModelRun.updateMany({ where: { isActive: true }, data: { isActive: false } });
-        await tx.riskModelRun.update({ where: { version }, data: { isActive: true } });
+        await tx.riskModelRun.update({ where: { version }, data: { isActive: true, publishedAt: new Date() } });
       }
     },
     { timeout: 120_000 },

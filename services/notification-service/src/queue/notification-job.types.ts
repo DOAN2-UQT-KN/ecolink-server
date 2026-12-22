@@ -9,4 +9,5 @@ export interface SendNotificationJobPayload {
   kind: NotificationKind;
   userId?: string;
   payload?: Record<string, string>;
+  dedupKey?: string;
 }

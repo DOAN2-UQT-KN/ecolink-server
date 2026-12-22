@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import prisma from "../../config/prisma.client";
+import { UserStatus } from "../../constants/user-status";
 import type {
   AdminListUsersQuery,
   AdminListUsersSortBy,
@@ -136,15 +137,47 @@ export class UserRepository {
 
   async findNotificationPrefsByIds(
     ids: string[],
+    activeOnly = false,
   ): Promise<{ id: string; notificationPreferences: unknown }[]> {
     const unique = [...new Set(ids)].filter(Boolean);
     if (unique.length === 0) {
       return [];
     }
     return this.prisma.user.findMany({
-      where: { id: { in: unique }, deletedAt: null },
+      where: {
+        id: { in: unique },
+        deletedAt: null,
+        ...(activeOnly && { status: UserStatus.ACTIVE }),
+      },
       select: { id: true, notificationPreferences: true },
     });
+  }
+
+  /**
+   * Active users whose saved location is inside any ring of [lng, lat] points. Built-in
+   * Postgres geometry, no PostGIS. The bounds come first: `@>` walks every point of the ring.
+   */
+  async findActiveUserIdsInPolygons(
+    polygons: [number, number][][],
+  ): Promise<string[]> {
+    const insideAny = polygons.map((ring) => {
+      const lngs = ring.map(([lng]) => lng);
+      const lats = ring.map(([, lat]) => lat);
+      const text = `(${ring.map(([lng, lat]) => `(${lng},${lat})`).join(",")})`;
+      return Prisma.sql`(
+        u."latitude" BETWEEN ${Math.min(...lats)}::float8 AND ${Math.max(...lats)}::float8
+        AND u."longitude" BETWEEN ${Math.min(...lngs)}::float8 AND ${Math.max(...lngs)}::float8
+        AND ${text}::text::polygon @> point(u."longitude", u."latitude")
+      )`;
+    });
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT u.id
+      FROM users u
+      WHERE u."deletedAt" IS NULL
+        AND u."status" = ${UserStatus.ACTIVE}
+        AND (${Prisma.join(insideAny, " OR ")})
+    `;
+    return rows.map((r) => r.id);
   }
 
   /**

@@ -47,6 +47,7 @@ export const enqueueNotificationValidators = [
   body("kind").isString().isIn(KIND_VALUES),
   body("userId").optional().isUUID("loose"),
   body("payload").optional().isObject(),
+  body("dedupKey").optional().isString().isLength({ min: 1, max: 100 }),
 ];
 
 export const notificationController = {
@@ -57,11 +58,12 @@ export const notificationController = {
       return;
     }
 
-    const { type, kind, userId, payload } = req.body as {
+    const { type, kind, userId, payload, dedupKey } = req.body as {
       type: string;
       kind: string;
       userId?: string;
       payload?: Record<string, string>;
+      dedupKey?: string;
     };
 
     try {
@@ -70,6 +72,7 @@ export const notificationController = {
         kind: kind as NotificationKind,
         userId,
         payload,
+        dedupKey,
       };
 
       if (jobPayload.type === "website" && !jobPayload.userId) {

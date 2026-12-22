@@ -19,6 +19,7 @@ describe("WebsiteNotificationPublisher", () => {
       kind: "CAMPAIGN_SHIFT_CLOSED",
       userIds: ["u1"],
       payload: { campaignId: "c1" },
+      eventId: "e1",
     });
   });
 

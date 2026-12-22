@@ -253,6 +253,70 @@ model ServiceArea {
   @@map("service_areas")
 }
 
+/// Ward, commune or special zone of Ho Chi Minh City. Reference data from OpenStreetMap (ODbL 1.0), loaded by
+/// migration (scripts/areas/build-migration.sh). Use SQL function area_id_at(lat, lng) to map a point to an area.
+model Area {
+  /// OSM relation id.
+  id   Int                                         @id
+  /// Official name with prefix, e.g. "Phường Thủ Đức".
+  name String                                      @unique @db.VarChar(120)
+  geom Unsupported("geometry(MultiPolygon, 4326)")
+
+  riskCells               RiskCell[]
+  supportRequests         AreaSupportRequest[]
+  verificationInvitations AreaVerificationInvitation[]
+
+  @@index([geom], map: "areas_geom_gist", type: Gist)
+  @@map("areas")
+}
+
+/// One organization asked by an admin to support an area (specs/028); never updated.
+model AreaSupportRequest {
+  id                  String   @id @default(uuid()) @db.Uuid
+  areaId              Int      @map("area_id")
+  organizationId      String   @map("organization_id") @db.Uuid
+  sentBy              String   @map("sent_by") @db.Uuid
+  note                String?  @db.VarChar(500)
+  /// The number stated in the message.
+  approvedReportCount Int      @map("approved_report_count")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  area         Area         @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([areaId, createdAt(sort: Desc)])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("area_support_requests")
+}
+
+/// An admin's invitation to verify an area's spots; never updated.
+model AreaVerificationInvitation {
+  id            String   @id @default(uuid()) @db.Uuid
+  areaId        Int      @map("area_id")
+  /// The forecast the spots belong to; results stay with it.
+  version       String   @db.VarChar(40)
+  cellKeys      String[] @map("cell_keys")
+  sentBy        String   @map("sent_by") @db.Uuid
+  notifiedCount Int      @map("notified_count")
+  skippedCount  Int      @map("skipped_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  area Area         @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  run  RiskModelRun @relation(fields: [version], references: [version], onDelete: Restrict)
+
+  @@index([areaId, createdAt(sort: Desc)])
+  @@index([version])
+  @@map("area_verification_invitations")
+}
+
+/// When each resident last got an area verification notification. Holds no area and no position.
+model ResidentVerifyNotice {
+  userId     String   @id @map("user_id") @db.Uuid
+  notifiedAt DateTime @map("notified_at")
+
+  @@map("resident_verify_notices")
+}
+
 /// Versioned verification config (specs/006 research R6). At most one active row per key
 /// (partial unique index verification_configs_one_active_per_key, created in SQL).
 model VerificationConfig {
@@ -824,6 +888,8 @@ model Organization {
   channels     OrganizationChannel[]
   violations   OrganizationViolation[]
   application  OrganizationApplication?     @relation(fields: [applicationId], references: [id])
+
+  areaSupportRequests AreaSupportRequest[]
 
   @@index([deletedAt])
   @@index([trustTier, status])
@@ -1964,16 +2030,19 @@ model RiskSiteVote {
 /// and outcomes can be checked against the scores that were live at the time.
 model RiskModelRun {
   /// Free label given at import, e.g. "hcm-2026-11-08".
-  version    String   @id @db.VarChar(40)
+  version     String    @id @db.VarChar(40)
   /// Step of the model's grid (UTM 48N, same absolute grid as grid_cell_key()).
-  gridSizeM  Int      @map("grid_size_m")
-  cellCount  Int      @map("cell_count")
+  gridSizeM   Int       @map("grid_size_m")
+  cellCount   Int       @map("cell_count")
   /// The one run the app reads; at most one row is true.
-  isActive   Boolean  @default(false) @map("is_active")
-  importedAt DateTime @default(now()) @map("imported_at")
+  isActive    Boolean   @default(false) @map("is_active")
+  importedAt  DateTime  @default(now()) @map("imported_at")
+  /// When the run was activated; null = never published, also for an active run.
+  publishedAt DateTime? @map("published_at")
 
-  cells RiskCell[]
-  votes RiskSiteVote[]
+  cells                   RiskCell[]
+  votes                   RiskSiteVote[]
+  verificationInvitations AreaVerificationInvitation[]
 
   @@map("risk_model_runs")
 }
@@ -1988,7 +2057,10 @@ model RiskCell {
   risk      Float
   /// The model's input features for this cell (distances, counts, population), for explaining a score.
   features  Json?
+  /// area_id_at(center); null = outside every area.
+  areaId    Int?   @map("area_id")
 
+  area                 Area?                         @relation(fields: [areaId], references: [id], onDelete: SetNull)
   run                  RiskModelRun                  @relation(fields: [version], references: [version], onDelete: Cascade)
   reports              RiskCellReport[]
   verificationRequests RiskCellVerificationRequest[]

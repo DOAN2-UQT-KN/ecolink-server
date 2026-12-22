@@ -18,6 +18,7 @@ async function postWebsiteNotificationJob(params: {
   kind: string;
   userId: string;
   payload: Record<string, string>;
+  dedupKey?: string;
 }): Promise<void> {
   const baseURL = process.env.NOTIFICATION_SERVICE_URL?.trim();
   const key = process.env.INTERNAL_NOTIFICATION_API_KEY?.trim();
@@ -42,6 +43,7 @@ async function postWebsiteNotificationJob(params: {
         kind: params.kind,
         userId: params.userId,
         payload: params.payload,
+        ...(params.dedupKey ? { dedupKey: params.dedupKey } : {}),
       },
     );
 
@@ -56,6 +58,8 @@ export async function enqueueWebsiteNotificationsToUsers(params: {
   kind: string;
   userIds: string[];
   payload: Record<string, string>;
+  /** Outbox event id: a redelivery then creates no second notification per user. */
+  eventId?: string;
 }): Promise<void> {
   const enabled = await filterUserIdsForNotificationKind({
     userIds: params.userIds,
@@ -70,6 +74,7 @@ export async function enqueueWebsiteNotificationsToUsers(params: {
         kind: params.kind,
         userId,
         payload: params.payload,
+        ...(params.eventId ? { dedupKey: `${params.eventId}:${userId}` } : {}),
       }),
     ),
   );

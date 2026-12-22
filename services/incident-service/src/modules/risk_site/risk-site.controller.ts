@@ -110,6 +110,15 @@ export class RiskSiteController {
     }),
   ];
 
+  /** Admin only; the route checks that before this validation. */
+  effectiveness = [
+    query("version").optional().isString().isLength({ min: 1, max: 40 }),
+    handle(async (req, res) => {
+      const version = req.query.version === undefined ? undefined : String(req.query.version);
+      sendSuccess(res, HTTP_STATUS.OK, await riskSiteService.effectiveness(version));
+    }),
+  ];
+
   adminList = [
     query("page").optional().isInt({ min: 1 }).toInt(),
     query("limit").optional().isInt({ min: 1, max: 100 }).toInt(),
