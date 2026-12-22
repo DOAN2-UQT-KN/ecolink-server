@@ -156,8 +156,6 @@ export async function completeCampaign(
   }
   // Trash cleaned on the shifts goes into the history of its grid cells (dated at each shift's end).
   await recordCampaignCleanups(tx, id);
-  // UC03: cleaners of cells left in the risk model's high tier hear it (outbox, same transaction).
-  await recontaminationNotifyService.onCampaignCompleted(tx, campaign);
   // SOS still open close as handled; the people on their way stop (they may respond elsewhere).
   const now = new Date();
   const liveSos = await tx.sos.findMany({
@@ -326,6 +324,7 @@ export class VerificationDecisionService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    await recontaminationNotifyService.onCampaignCompleted(campaign);
   }
 
   /**

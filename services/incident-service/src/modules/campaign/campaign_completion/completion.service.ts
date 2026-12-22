@@ -23,6 +23,7 @@ import {
   completeCampaign,
   prepareCompletionPayout,
 } from "../campaign_verification/verification-decision.service";
+import { recontaminationNotifyService } from "../../recontamination/recontamination-notify.service";
 import {
   awaitingAdminReason,
   campaignVerificationService,
@@ -397,6 +398,7 @@ export class CampaignCompletionService {
       (tx) => completeCampaign(tx, campaign, { actor: "admin", actorId: adminUserId, payout }),
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    await recontaminationNotifyService.onCampaignCompleted(campaign);
     void this.notifyApproved(campaign, payout.volunteerIds).catch((err) =>
       console.warn("[campaign] failed to notify completion approval", err),
     );

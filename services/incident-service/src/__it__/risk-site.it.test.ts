@@ -57,6 +57,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.riskModelRun.delete({ where: { version: V } });
+  await prisma.$disconnect();
 });
 
 describe("votes", () => {

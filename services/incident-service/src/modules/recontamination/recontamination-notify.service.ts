@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client";
 import { CampaignStatus } from "@da2/constants";
 import prisma from "../../config/prisma.client";
 import { GlobalStatus } from "../../constants/status.enum";
@@ -16,19 +15,18 @@ import {
   recurrenceTargets,
 } from "./recontamination-notify.logic";
 
-type Db = Prisma.TransactionClient | typeof prisma;
-
 /** The [Xem tình trạng] target: the "Tình trạng khu vực sau chiến dịch" section. */
 const areaStatusUrl = (campaignId: string) => `${frontendBaseUrl()}/campaigns/${campaignId}#area-status`;
 
+type CompletedCampaign = { id: string; title: string; titleVi?: string | null; titleEn?: string | null };
+
 /** One WEBSITE_NOTIFICATION outbox row per user, so the unique dedup key is per user. */
 async function emitPerUser(
-  db: Db,
   campaignId: string,
   rows: ReadonlyArray<{ userId: string; dedupKey: string; payload: Record<string, string> }>,
 ): Promise<void> {
   if (rows.length === 0) return;
-  await db.outboxEvent.createMany({
+  await prisma.outboxEvent.createMany({
     data: rows.map((r) => ({
       aggregateType: "campaign",
       aggregateId: campaignId,
@@ -42,9 +40,9 @@ async function emitPerUser(
 }
 
 /** Who really took part in these shifts (checked in, not excluded). */
-async function attendeesOf(db: Db, shiftIds: string[]): Promise<{ shiftId: string; userId: string }[]> {
+async function attendeesOf(shiftIds: string[]): Promise<{ shiftId: string; userId: string }[]> {
   if (shiftIds.length === 0) return [];
-  return db.campaignShiftAttendance.findMany({
+  return prisma.campaignShiftAttendance.findMany({
     where: { shiftId: { in: shiftIds }, excludedAt: null },
     select: { shiftId: true, userId: true },
   });
@@ -79,7 +77,7 @@ export const recontaminationNotifyService = {
     });
     for (const campaign of campaigns) {
       const target = targets.find((t) => t.campaignId === campaign.id)!;
-      const userIds = [...new Set((await attendeesOf(prisma, target.shiftIds)).map((a) => a.userId))];
+      const userIds = [...new Set((await attendeesOf(target.shiftIds)).map((a) => a.userId))];
       const payload = {
         campaignId: campaign.id,
         ...campaignNameNotificationPayload(campaign),
@@ -88,7 +86,6 @@ export const recontaminationNotifyService = {
         campaignUrl: areaStatusUrl(campaign.id),
       };
       await emitPerUser(
-        prisma,
         campaign.id,
         userIds.map((userId) => ({ userId, dedupKey: recurrenceDedupKey(target.cleanupId, userId), payload })),
       );
@@ -96,43 +93,48 @@ export const recontaminationNotifyService = {
   },
 
   /**
-   * Trigger (b): the campaign was just completed (inside `tx`, after its cleanups were recorded).
+   * Trigger (b): the campaign was just completed. Call it after that transaction committed (it reads
+   * the cleanups recorded there); it never throws, a notice must not undo or fail a completion.
    * Each attendee of a shift that cleaned a cell in the active run's high tier hears once, with how
    * many such cells they cleaned.
    */
-  async onCampaignCompleted(
-    tx: Prisma.TransactionClient,
-    campaign: { id: string; title: string; titleVi?: string | null; titleEn?: string | null },
-  ): Promise<void> {
-    const thresholds = await activeRiskThresholds();
-    if (!thresholds) return;
-    const rows = await tx.$queryRaw<{ cellKey: string; shiftId: string; risk: number }[]>`
-      SELECT gc."cell_key" AS "cellKey", gc."shift_id" AS "shiftId", rc."risk" AS "risk"
-      FROM "grid_cell_cleanups" gc
-      JOIN "grid_cells" g ON g."cell_key" = gc."cell_key"
-      JOIN "risk_model_runs" run ON run."version" = ${thresholds.version}
-      JOIN "risk_cells" rc
-        ON rc."version" = run."version"
-       AND rc."cell_key" = grid_cell_key(g."center_lat", g."center_lng", run."grid_size_m")
-      WHERE gc."campaign_id" = ${campaign.id}::uuid`;
-    const high = rows.filter((r) => riskTier(r.risk, thresholds) === "high");
-    if (high.length === 0) return;
-
-    const counts = highRiskCountByUser(high, await attendeesOf(tx, [...new Set(high.map((r) => r.shiftId))]));
-    const base = {
-      campaignId: campaign.id,
-      ...campaignNameNotificationPayload(campaign),
-      reason: "high_risk",
-      campaignUrl: areaStatusUrl(campaign.id),
-    };
-    await emitPerUser(
-      tx,
-      campaign.id,
-      [...counts].map(([userId, n]) => ({
-        userId,
-        dedupKey: highRiskDedupKey(campaign.id, userId),
-        payload: { ...base, highRiskCells: String(n) },
-      })),
-    );
+  async onCampaignCompleted(campaign: CompletedCampaign): Promise<void> {
+    try {
+      await notifyHighRiskCleaners(campaign);
+    } catch (err) {
+      console.warn("[recontamination] failed to notify campaign completion", { campaignId: campaign.id, err });
+    }
   },
 };
+
+async function notifyHighRiskCleaners(campaign: CompletedCampaign): Promise<void> {
+  const thresholds = await activeRiskThresholds();
+  if (!thresholds) return;
+  const rows = await prisma.$queryRaw<{ cellKey: string; shiftId: string; risk: number }[]>`
+    SELECT gc."cell_key" AS "cellKey", gc."shift_id" AS "shiftId", rc."risk" AS "risk"
+    FROM "grid_cell_cleanups" gc
+    JOIN "grid_cells" g ON g."cell_key" = gc."cell_key"
+    JOIN "risk_model_runs" run ON run."version" = ${thresholds.version}
+    JOIN "risk_cells" rc
+      ON rc."version" = run."version"
+     AND rc."cell_key" = grid_cell_key(g."center_lat", g."center_lng", run."grid_size_m")
+    WHERE gc."campaign_id" = ${campaign.id}::uuid`;
+  const high = rows.filter((r) => riskTier(r.risk, thresholds) === "high");
+  if (high.length === 0) return;
+
+  const counts = highRiskCountByUser(high, await attendeesOf([...new Set(high.map((r) => r.shiftId))]));
+  const base = {
+    campaignId: campaign.id,
+    ...campaignNameNotificationPayload(campaign),
+    reason: "high_risk",
+    campaignUrl: areaStatusUrl(campaign.id),
+  };
+  await emitPerUser(
+    campaign.id,
+    [...counts].map(([userId, n]) => ({
+      userId,
+      dedupKey: highRiskDedupKey(campaign.id, userId),
+      payload: { ...base, highRiskCells: String(n) },
+    })),
+  );
+}
