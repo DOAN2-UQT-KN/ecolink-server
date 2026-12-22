@@ -12,6 +12,7 @@ import {
   getUserProfile,
 } from "../organization/identity-user.client";
 import { reportService } from "../report/report.service";
+import type { RiskPrompt } from "../risk_site/risk-site.service";
 import { rewardServiceClient, type RewardEarning } from "../reward/reward-service.client";
 import { savedResourceRepository } from "../saved_resource/saved_resource.repository";
 import { sosService } from "../sos/sos.service";
@@ -119,7 +120,7 @@ export class FeedService {
     q: FeedQuery,
     origin: Origin | null,
     now: Date,
-    ctx: { rounds: Map<string, OpenRound>; sites: Map<string, { siteKey: string; address: string; latitude: number; longitude: number }>; earnings: RewardEarning[] },
+    ctx: { rounds: Map<string, OpenRound>; sites: Map<string, RiskPrompt>; earnings: RewardEarning[] },
   ): Promise<FeedItem[]> {
     const sosIds = idsOf(page, "sos").map(Number);
     const roundIds = idsOf(page, "vote");
@@ -314,7 +315,7 @@ export class FeedService {
         case "risk_prompt": {
           const s = ctx.sites.get(c.entityId);
           if (!s) continue;
-          items.push({ ...base, actor: null, location: { address: s.address, latitude: s.latitude, longitude: s.longitude }, payload: presentRisk(s) });
+          items.push({ ...base, actor: null, location: { address: null, latitude: s.latitude, longitude: s.longitude }, payload: presentRisk(s) });
           break;
         }
         case "milestone": {

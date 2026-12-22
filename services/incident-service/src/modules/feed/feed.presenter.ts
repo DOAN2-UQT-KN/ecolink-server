@@ -220,8 +220,9 @@ export function presentDone(
   };
 }
 
-export function presentRisk(s: { siteKey: string; address: string; latitude: number; longitude: number }) {
-  return { siteKey: s.siteKey, address: s.address, latitude: s.latitude, longitude: s.longitude };
+/** A cell to check. Same card for every tier, so the payload never says how risky the cell is. */
+export function presentRisk(s: { cellKey: string; version: string; latitude: number; longitude: number; distanceM: number }) {
+  return { cellKey: s.cellKey, version: s.version, latitude: s.latitude, longitude: s.longitude, distanceM: s.distanceM };
 }
 
 export function presentMilestone(m: {

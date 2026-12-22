@@ -4,6 +4,7 @@ import { campaignController } from "./campaign.controller";
 import { campaignThanksController } from "./campaign_thanks/campaign-thanks.controller";
 import { resultPhotoUpload } from "./campaign_shift_result/result-photo-upload.middleware";
 import { campaignSubmissionController } from "./campaign_submission/campaign_submission.controller";
+import { areaSuggestionController } from "../campaign_planning/area-suggestion.controller";
 
 const router = Router();
 
@@ -49,6 +50,23 @@ router.get(
   authenticate,
   campaignController.getCreateEligibility,
 );
+
+/**
+ * @route   GET /api/v1/campaigns/area-suggestions
+ * @desc    UC02: areas to clean near a point, from free waste points and the dumpsite-risk forecast,
+ *          ranked, each with a suggested action (caller needs CAMPAIGN_CREATE in the organization)
+ * @access  Private
+ * @query   organizationId, latitude, longitude, radiusKm? (≤15, default 5), limit? (≤50), campaignId?
+ */
+router.get("/area-suggestions", authenticate, ...areaSuggestionController.list);
+
+/**
+ * @route   POST /api/v1/campaigns/:id/area-suggestions
+ * @desc    UC02: record that the campaign uses a suggested area (tier and action computed server-side)
+ * @access  Private (campaign manager)
+ * @body    { cellKey }
+ */
+router.post("/:id/area-suggestions", authenticate, ...areaSuggestionController.record);
 
 /**
  * @route   GET /api/v1/campaigns/my

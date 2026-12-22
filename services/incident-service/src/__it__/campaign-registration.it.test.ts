@@ -139,6 +139,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await resetTables();
+  await prisma.$disconnect();
 });
 
 describe("registering", () => {

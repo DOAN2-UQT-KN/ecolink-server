@@ -113,6 +113,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await resetTables();
+  await prisma.$disconnect();
 });
 
 describe("creating a campaign needs CAMPAIGN_CREATE", () => {

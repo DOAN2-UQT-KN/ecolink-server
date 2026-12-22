@@ -9,7 +9,7 @@ import {
 } from "../../constants/report-verification";
 import { haversineKm } from "../campaign/campaign-submit-validation";
 import { campaignVerificationService } from "../campaign/campaign_verification/verification.service";
-import { riskSiteService, type RiskSite } from "../risk_site/risk-site.service";
+import { riskSiteService, type RiskPrompt } from "../risk_site/risk-site.service";
 import { FEED_RADIUS_M, FEED_RECENT_DAYS, type FeedCandidate } from "./feed.dto";
 
 // shortcut: posts are assembled at read time, move to a feed_items table if the first page p95 > 600 ms server side (specs/019 R1).
@@ -197,19 +197,20 @@ export async function doneCandidates(userId: string, origin: Origin | null, now:
   }));
 }
 
-/** Unanswered risk sites within 1 km. */
+/** Cells within 1 km to ask the user about (high cells, requested cells, a sample of others). */
 export async function riskCandidates(
   userId: string,
   origin: Origin | null,
-): Promise<{ candidates: FeedCandidate[]; sites: Map<string, RiskSite> }> {
+): Promise<{ candidates: FeedCandidate[]; sites: Map<string, RiskPrompt> }> {
   if (!origin) return { candidates: [], sites: new Map() };
   const sites = await riskSiteService.unansweredNear(userId, origin.lat, origin.lng, FEED_RADIUS_M.risk);
+  const id = (s: RiskPrompt) => `${s.version}:${s.cellKey}`;
   return {
-    sites: new Map(sites.map((s) => [s.siteKey, s])),
+    sites: new Map(sites.map((s) => [id(s), s])),
     candidates: sites.map((s) => ({
-      key: `risk_prompt:${s.siteKey}`,
+      key: `risk_prompt:${id(s)}`,
       type: "risk_prompt",
-      entityId: s.siteKey,
+      entityId: id(s),
       distanceM: s.distanceM,
       createdAt: new Date(0),
     })),

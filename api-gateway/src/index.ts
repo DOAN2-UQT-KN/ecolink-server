@@ -11,8 +11,8 @@ dotenv.config();
 type ProxyOptions = NonNullable<Parameters<typeof proxy>[1]>;
 
 function stripUpstreamCorsHeaders(
-  headers: Record<string, string | string[] | undefined>,
-): Record<string, string | string[] | undefined> {
+  headers: Record<string, number | string | string[] | undefined>,
+): Record<string, number | string | string[] | undefined> {
   for (const key of Object.keys(headers)) {
     if (key.toLowerCase().startsWith("access-control-")) {
       delete headers[key];

@@ -169,6 +169,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await resetTables();
+  await prisma.$disconnect();
 });
 
 describe("draft and submit", () => {
