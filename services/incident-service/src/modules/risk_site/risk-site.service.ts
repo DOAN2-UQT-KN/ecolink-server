@@ -270,12 +270,10 @@ export const riskSiteService = {
     });
     if (!cell) throw new HttpError(CELL_NOT_FOUND);
     // One request per organization and cell: asking again returns the existing one.
-    await prisma.riskCellVerificationRequest.upsert({
-      where: {
-        version_cellKey_organizationId: { version: run.version, cellKey: input.cellKey, organizationId: input.organizationId },
-      },
-      create: { version: run.version, cellKey: input.cellKey, organizationId: input.organizationId, requestedBy: input.userId },
-      update: {},
+    // ON CONFLICT DO NOTHING, not upsert: two requests at once would both insert and one would fail.
+    await prisma.riskCellVerificationRequest.createMany({
+      data: { version: run.version, cellKey: input.cellKey, organizationId: input.organizationId, requestedBy: input.userId },
+      skipDuplicates: true,
     });
     const [item] = await verificationRequestsOf({ organizationId: input.organizationId, version: run.version, cellKey: input.cellKey });
     return item;

@@ -94,6 +94,16 @@ describe("votes", () => {
   });
 });
 
+describe("votes sent at once", () => {
+  it("keeps one answer and never fails", async () => {
+    const userId = randomUUID();
+    await Promise.all(
+      Array.from({ length: 5 }, () => riskSiteService.vote({ userId, verdict: "no", cellKey: keys[2] })),
+    );
+    expect(await prisma.riskSiteVote.count({ where: { userId, cellKey: keys[2] } })).toBe(1);
+  });
+});
+
 describe("prompts near a user", () => {
   it("leaves out answered cells, nearest first, at most 5, never the score", async () => {
     const near = await riskSiteService.unansweredNear(A, ORIGIN.lat, ORIGIN.lng, 1000);
@@ -123,6 +133,14 @@ describe("verification requests", () => {
     const second = await riskSiteService.requestVerification({ userId: OWNER, organizationId: orgId, cellKey: keys[5] });
     expect(second.id).toBe(first.id);
     expect(first).toMatchObject({ open: true, status: "unconfirmed" });
+
+    // A double click sends the same request at once.
+    const atOnce = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        riskSiteService.requestVerification({ userId: OWNER, organizationId: orgId, cellKey: keys[4] }),
+      ),
+    );
+    expect(new Set(atOnce.map((r) => r.id)).size).toBe(1);
 
     await riskSiteService.vote({ userId: A, verdict: "yes", cellKey: keys[5] });
     const { items } = await riskSiteService.listVerificationRequests({ userId: MEMBER, organizationId: orgId });

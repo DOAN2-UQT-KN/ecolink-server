@@ -282,3 +282,58 @@ it("an owner's 'my campaigns' lists every campaign of the organization", async (
   );
   expect(forAdmin.campaigns).toHaveLength(0);
 });
+
+describe("GET /campaigns/my joined=true lists only campaigns I am registered in", () => {
+  const joined = async (userId: string, extra: object = {}) =>
+    (
+      await campaignService.getMyCampaigns(
+        { page: 1, limit: 10, joinedOnly: true, ...extra } as never,
+        userId,
+      )
+    ).campaigns.map((c: { id: string }) => c.id);
+
+  async function addShift(campaignId: string) {
+    const start = new Date(Date.now() + 3 * 24 * 3600 * 1000);
+    const end = new Date(start.getTime() + 4 * 3600 * 1000);
+    const day = await prisma.campaignDay.create({ data: { campaignId, startAt: start, endAt: end } });
+    const point = await prisma.campaignMeetingPoint.create({
+      data: { campaignId, latitude: 10.77, longitude: 106.7, radiusKm: 1 },
+    });
+    return prisma.campaignShift.create({
+      data: { campaignId, dayId: day.id, meetingPointId: point.id, startAt: start, endAt: end, minVolunteers: 5 },
+    });
+  }
+  const register = (campaignId: string, shiftId: string, userId: string, leftAt: Date | null = null) =>
+    prisma.campaignShiftRegistration.create({ data: { campaignId, shiftId, userId, leftAt } });
+
+  it("returns a campaign the volunteer is registered in", async () => {
+    const campaign = await seedCampaign(CM);
+    const V = randomUUID();
+    await register(campaign.id, (await addShift(campaign.id)).id, V);
+    expect(await joined(V)).toEqual([campaign.id]);
+  });
+
+  it("excludes org-owned campaigns without a registration (is_owner still returns them)", async () => {
+    const campaign = await seedCampaign(CM);
+    expect(await joined(OWNER)).toEqual([]);
+    expect(await joined(CM)).toEqual([]);
+    const owned = await campaignService.getMyCampaigns({ page: 1, limit: 10, isOwner: true } as never, OWNER);
+    expect(owned.campaigns.map((c: { id: string }) => c.id)).toContain(campaign.id);
+  });
+
+  it("excludes a campaign after leaving all shifts, includes it with one active shift", async () => {
+    const campaign = await seedCampaign(CM);
+    const V = randomUUID();
+    const s1 = await addShift(campaign.id);
+    const s2 = await addShift(campaign.id);
+    await register(campaign.id, s1.id, V, new Date());
+    expect(await joined(V)).toEqual([]);
+    await register(campaign.id, s2.id, V);
+    expect(await joined(V)).toEqual([campaign.id]);
+  });
+
+  it("joined wins over is_owner", async () => {
+    await seedCampaign(CM);
+    expect(await joined(OWNER, { isOwner: true })).toEqual([]);
+  });
+});

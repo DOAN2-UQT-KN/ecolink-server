@@ -95,7 +95,7 @@ enum NotificationKind {
   SOS_EXPIRED
   SOS_NO_LONGER_NEEDED
   SOS_ABUSE_REVIEW
-  /// UC03: an area the user cleaned is at risk of trash coming back (recurrence or high-risk tier).
+  /// No longer sent; kept so notifications already stored with it can still be read.
   CAMPAIGN_RECONTAMINATION_RISK
 }
 

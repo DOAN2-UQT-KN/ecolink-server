@@ -14,7 +14,6 @@ import { GlobalStatus, ReportStatus } from "../../../constants/status.enum";
 import { emitOutbox } from "../../../outbox/outbox.writer";
 import { OutboxEventType } from "../../../outbox/outbox.types";
 import { recordCampaignCleanups } from "../../grid_cell/grid-cell.service";
-import { recontaminationNotifyService } from "../../recontamination/recontamination-notify.service";
 import { organizationMemberRepository } from "../../organization/organization_member.repository";
 import { getCampaignAdminNotifyUserIds } from "../campaign-completion-admin-notify.config";
 import { campaignNameNotificationPayload, campaignTitleNotificationPayload } from "../campaign-i18n";
@@ -324,7 +323,6 @@ export class VerificationDecisionService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
-    await recontaminationNotifyService.onCampaignCompleted(campaign);
   }
 
   /**

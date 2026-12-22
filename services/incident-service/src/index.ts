@@ -19,7 +19,6 @@ import organizationApplicationAdminRoutes from "./modules/organization_applicati
 import adminMediaRoutes from "./modules/admin_media/admin-media.routes";
 import gridCellAdminRoutes from "./modules/grid_cell/grid-cell-admin.routes";
 import riskSiteRoutes, { adminRiskSiteRouter } from "./modules/risk_site/risk-site.routes";
-import recontaminationRoutes from "./modules/recontamination/recontamination.routes";
 import feedRoutes from "./modules/feed/feed.routes";
 import { errorHandler } from "./middleware/error.middleware";
 import {
@@ -43,7 +42,6 @@ const swaggerRouteFiles = routeModulesFrom(__dirname, [
   "modules/admin_media/admin-media.routes",
   "modules/grid_cell/grid-cell-admin.routes",
   "modules/risk_site/risk-site.routes",
-  "modules/recontamination/recontamination.routes",
 ]);
 
 // Middleware
@@ -84,7 +82,6 @@ app.get("/health", (_req, res) => {
 // Routes
 app.use("/api/v1/reports", reportRoutes);
 app.use("/api/v1/campaigns", campaignRoutes);
-app.use("/api/v1/campaigns", recontaminationRoutes);
 app.use("/api/v1/sos", sosRoutes);
 app.use("/api/v1/incident/votes", voteRoutes);
 app.use("/incident/saved-resources", savedResourceRoutes);

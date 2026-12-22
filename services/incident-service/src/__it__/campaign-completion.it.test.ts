@@ -50,7 +50,6 @@ import { OutboxEventType } from "../outbox/outbox.types";
 import { campaignController } from "../modules/campaign/campaign.controller";
 import { campaignService } from "../modules/campaign/campaign.service";
 import { campaignCompletionService } from "../modules/campaign/campaign_completion/completion.service";
-import * as riskTiers from "../modules/risk_cell/risk-tier";
 import { shiftResultService } from "../modules/campaign/campaign_shift_result/shift-result.service";
 import { findNearbyUserIds } from "../modules/campaign/nearby-users";
 import { enqueueWebsiteNotificationsToUsers } from "../modules/campaign/notification-jobs.client";
@@ -359,53 +358,6 @@ describe("admin decision (5.2)", () => {
     expect(findNearbyUserIds).not.toHaveBeenCalled();
     await review(c, { decision: "approve" });
     expect((await prisma.campaign.findUniqueOrThrow({ where: { id: c.id } })).status).toBe(CampaignStatus.COMPLETED);
-  });
-
-  /** Hands a submitted campaign to the admin, with its cleaned cell in the active run's high tier. */
-  async function awaitingInHighRiskArea() {
-    const c = await submitted();
-    await prisma.campaign.update({ where: { id: c.id }, data: { completionAwaitingAdmin: true } });
-    await prisma.riskModelRun.deleteMany();
-    await prisma.riskModelRun.create({ data: { version: randomUUID(), gridSizeM: 250, cellCount: 1, isActive: true } });
-    // The 250 m model cell holding the centre of the report's 100 m cell.
-    await prisma.$executeRaw`
-      INSERT INTO "risk_cells" ("version", "cell_key", "center_lat", "center_lng", "risk")
-      SELECT run."version", grid_cell_key(ST_Y(p.g), ST_X(p.g), 250), ST_Y(p.g), ST_X(p.g), 0.9
-      FROM "risk_model_runs" run, (
-        SELECT ST_Transform(ST_SetSRID(ST_MakePoint((split_part(k, ':', 2)::int + 0.5) * 100,
-                                                    (split_part(k, ':', 3)::int + 0.5) * 100), 32648), 4326) AS g
-        FROM (SELECT grid_cell_key(${POINT.latitude}::float8, ${POINT.longitude}::float8) AS k) c) p`;
-    return c;
-  }
-  const riskNotices = async (id: string) =>
-    (
-      await prisma.outboxEvent.findMany({
-        where: { aggregateId: id, eventType: OutboxEventType.WEBSITE_NOTIFICATION },
-      })
-    ).filter((e) => (e.payload as { kind?: string }).kind === "CAMPAIGN_RECONTAMINATION_RISK");
-
-  it("approve: whoever cleaned a high-risk cell hears it once (UC03)", async () => {
-    const c = await awaitingInHighRiskArea();
-    await review(c, { decision: "approve" });
-    const notices = await riskNotices(c.id);
-    expect(notices).toHaveLength(1);
-    expect(notices[0].payload).toMatchObject({ userIds: [V1], payload: { reason: "high_risk" } });
-  });
-
-  it("approve: a failing recontamination notice does not undo the completion (UC03)", async () => {
-    const c = await awaitingInHighRiskArea();
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-    const thresholds = jest.spyOn(riskTiers, "activeRiskThresholds").mockRejectedValueOnce(new Error("risk query failed"));
-    try {
-      await review(c, { decision: "approve" });
-      expect(thresholds).toHaveBeenCalledTimes(1);
-      expect((await prisma.campaign.findUniqueOrThrow({ where: { id: c.id } })).status).toBe(CampaignStatus.COMPLETED);
-      expect(await prisma.gridCellCleanup.count({ where: { campaignId: c.id } })).toBeGreaterThan(0);
-      expect(await riskNotices(c.id)).toHaveLength(0);
-    } finally {
-      thresholds.mockRestore();
-      warn.mockRestore();
-    }
   });
 
   it("the legacy campaign-level answers are gone (410)", async () => {

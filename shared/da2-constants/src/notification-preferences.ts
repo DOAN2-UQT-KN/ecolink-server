@@ -104,8 +104,6 @@ export function notificationKindToPreferenceKey(
       return "campaignDone";
     case "CAMPAIGN_COMPLETION_APPROVED_BY_ADMIN":
     case "CAMPAIGN_RESULT_VERIFIED":
-    // UC03: an area the user cleaned may be getting dirty again.
-    case "CAMPAIGN_RECONTAMINATION_RISK":
       return "campaignDone";
     case "CAMPAIGN_COMPLETION_REJECTED_BY_ADMIN":
     case "CAMPAIGN_RESULT_REJECTED":

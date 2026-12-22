@@ -22,7 +22,9 @@ const handle =
       await fn(req, res);
     } catch (error) {
       if (sendHttpErrorResponse(res, error)) return;
-      throw error;
+      // Express 4 does not catch async throws: rethrowing here would kill the process.
+      console.error("Risk site error:", error);
+      sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR);
     }
   };
 
