@@ -116,6 +116,7 @@ describe("[it] outbox relay end-to-end", () => {
     // 1) publish throws once.
     publisher.failNext(1);
     const [row] = await relay.claimBatch();
+    const beforeFail = Date.now();
     await relay.deliver(row);
 
     const afterFail = await prisma.outboxEvent.findUniqueOrThrow({
@@ -126,7 +127,7 @@ describe("[it] outbox relay end-to-end", () => {
     expect(afterFail.attempts).toBe(1);
     expect(afterFail.processedAt).toBeNull();
     expect(afterFail.lastError).toBeTruthy();
-    expect(afterFail.runAfter.getTime()).toBeGreaterThan(Date.now() - 50);
+    expect(afterFail.runAfter.getTime()).toBeGreaterThanOrEqual(beforeFail);
 
     // 2) intake recovers; backoff is tiny in tests so the row is claimable again.
     await sleep(60);

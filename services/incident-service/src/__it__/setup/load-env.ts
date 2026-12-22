@@ -16,3 +16,7 @@ process.env.INTERNAL_REWARD_API_KEY =
   process.env.INTERNAL_REWARD_API_KEY ?? "it-internal-key";
 // Tests pin the default report limit (BR-114) whatever a local .env raises it to.
 process.env.REPORT_RATE_LIMIT_MAX = "5";
+// The queue registry needs these at import time and CI has no .env. Nothing listens on this port,
+// so a test that forgets to mock the dispatcher cannot reach a real queue.
+process.env.SQS_REPORT_ANALYSIS_QUEUE_URL ??= "http://localhost:9/000000000000/report-analysis";
+process.env.SQS_INCIDENT_TRANSLATION_QUEUE_URL ??= "http://localhost:9/000000000000/incident-translation";

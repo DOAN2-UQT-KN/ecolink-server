@@ -205,6 +205,10 @@ beforeAll(() => {
   process.env.CAMPAIGN_ADMIN_NOTIFY_USER_IDS = ADMIN;
 });
 
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
 describe("who may raise an SOS", () => {
   it("a checked-in volunteer may; one not checked in, or with no running shift, may not", async () => {
     const s = await seed();
