@@ -20,7 +20,8 @@ router.post("/", authenticate, campaignController.createCampaign);
  * @route   GET /api/v1/campaigns
  * @desc    List campaigns with optional filters and pagination
  * @access  Private
- * @query   search?, status?, createdBy?, managerId?, page, limit, sortBy (createdAt|updatedAt|title), sortOrder (asc|desc)
+ * @query   search?, status?, createdBy?, managerId?, page, limit, sortBy (createdAt|updatedAt|title), sortOrder (asc|desc);
+ *          admins only (403): area_id?, area_view? (upcoming|cleaned), month? (YYYY-MM, Vietnam time, with cleaned)
  */
 router.get("/", authenticate, campaignController.getCampaigns);
 

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../../config/prisma.client";
 import { HttpError, HTTP_STATUS } from "../../constants/http-status";
+import { areaRepository } from "../area/area.repository";
 import { recomputeAllCells } from "./grid-cell.service";
 
 export type GridCellSort = "submitted" | "verified" | "last_report" | "last_cleaned" | "cleanup";
@@ -43,10 +44,16 @@ export const gridCellAdminService = {
     minReports: number;
     maxReports?: number;
     onlyCleaned: boolean;
+    areaId?: number;
     page: number;
     limit: number;
   }) {
+    const inArea =
+      input.areaId !== undefined &&
+      (await prisma.$queryRaw<{ cell_key: string }[]>`
+        SELECT cell_key FROM grid_cells WHERE area_id_at(center_lat, center_lng) = ${input.areaId}::int`);
     const where: Prisma.GridCellWhereInput = {
+      ...(inArea && { cellKey: { in: inArea.map((c) => c.cell_key) } }),
       submittedCount: {
         gte: input.minReports,
         ...(input.maxReports !== undefined ? { lte: input.maxReports } : {}),
@@ -62,8 +69,9 @@ export const gridCellAdminService = {
       }),
       prisma.gridCell.count({ where }),
     ]);
+    const areas = await areaRepository.areasAt(rows.map((c) => ({ latitude: c.centerLat, longitude: c.centerLng })));
     return {
-      items: rows.map(toCell),
+      items: rows.map((c, i) => ({ ...toCell(c), area: areas[i] })),
       total,
       page: input.page,
       limit: input.limit,

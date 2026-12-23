@@ -6,9 +6,9 @@ const router = Router();
 
 /**
  * @route   GET /api/v1/admin/grid-cells
- * @desc    100 m cells with their report counts and cleanup history summary.
+ * @desc    100 m cells with their report counts, cleanup history summary and area (null outside all).
  *          Query: sort (submitted|verified|last_report|last_cleaned|cleanup), min_reports,
- *          only_cleaned, page, limit.
+ *          only_cleaned, area_id, page, limit.
  * @access  Private (admin)
  */
 router.get("/", authenticate, gridCellAdminController.list);

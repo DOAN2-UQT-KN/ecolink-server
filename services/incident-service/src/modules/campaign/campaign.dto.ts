@@ -1,4 +1,5 @@
 import type { CampaignRequirements, ShiftStatusValue } from "@da2/constants";
+import type { AreaFilter } from "../area/area.repository";
 import type { OrganizationOwnerResponse } from "../organization/organization.dto";
 import type { ResourceVoteSummary } from "../vote/vote.dto";
 import type { ReportResponse } from "../report/report.dto";
@@ -444,6 +445,8 @@ export interface CampaignListQuery {
   publicOnly?: boolean;
   /** Drafts belong to their creator and managers only (GET /campaigns/my). */
   excludeDrafts?: boolean;
+  /** Admin-only (specs/028). */
+  area?: AreaFilter;
 }
 
 /** Query for GET /campaigns/admin/awaiting-multi-submission-review. */

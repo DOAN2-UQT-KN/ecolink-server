@@ -1455,8 +1455,9 @@ export class ReportService {
     const page = query.page || 1;
     const limit = query.limit || 10;
 
-    // If user provides location, use geospatial search (the moderation filter sorts by risk instead)
-    if (query.latitude !== undefined && query.longitude !== undefined && !query.moderation) {
+    // If user provides location, use geospatial search (the moderation filter sorts by risk
+    // instead, and the distance limit would hide some of an area's reports)
+    if (query.latitude !== undefined && query.longitude !== undefined && !query.moderation && !query.area) {
       const { reports, total } = await reportRepository.searchWithDistance(
         query.latitude,
         query.longitude,

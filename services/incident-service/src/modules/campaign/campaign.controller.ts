@@ -25,6 +25,7 @@ import {
   CAMPAIGN_REVIEW_REASON_MAX_LENGTH,
   MEETING_POINT_VOTE_NOTE_MAX,
 } from "@da2/constants";
+import { areaFilterOf, campaignAreaParams } from "../area/area-list-filter";
 import { isPlatformAdmin } from "./campaign-access.service";
 import { campaignEligibilityService } from "./campaign-eligibility.service";
 import { campaignLifecycleService } from "./campaign-lifecycle.service";
@@ -212,6 +213,7 @@ export class CampaignController {
   ];
 
   getCampaigns = [
+    ...campaignAreaParams,
     query("search").optional().trim(),
     query("status").optional().isInt(),
     query("statuses")
@@ -248,13 +250,16 @@ export class CampaignController {
 
       try {
         const isAdmin = isPlatformAdmin(req.user?.role);
+        const area = areaFilterOf(req);
         const q: CampaignListQuery = {
           // Drafts and campaigns under review, blocked or expired are admin-only here;
           // their managers find them under GET /campaigns/my.
           publicOnly: !isAdmin,
-          excludeDrafts: true,
+          // A view lists exactly what its number counts, so no default leaves anything out.
+          excludeDrafts: !area?.view,
+          area,
           excludeMemberOrgsOfUserId:
-            isAdmin && String(req.query.excludeMemberOrgs) === "true"
+            isAdmin && !area?.view && String(req.query.excludeMemberOrgs) === "true"
               ? req.user?.userId
               : undefined,
           lang: resolveRequestLocale(req),

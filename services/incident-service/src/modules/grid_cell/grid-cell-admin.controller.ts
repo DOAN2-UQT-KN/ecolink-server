@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { param, query, validationResult } from "express-validator";
 import { HTTP_STATUS, sendError, sendHttpErrorResponse, sendSuccess } from "../../constants/http-status";
+import { areaIdQuery } from "../area/area-list-filter";
 import { gridCellAdminService, type GridCellSort } from "./grid-cell-admin.service";
 
 const SORTS: GridCellSort[] = ["submitted", "verified", "last_report", "last_cleaned", "cleanup"];
@@ -33,6 +34,7 @@ export class GridCellAdminController {
     query("min_reports").optional().isInt({ min: 0 }).toInt(),
     query("max_reports").optional().isInt({ min: 0 }).toInt(),
     query("only_cleaned").optional().isBoolean().toBoolean(),
+    areaIdQuery(),
 
     async (req: Request, res: Response): Promise<void> => {
       if (failedValidation(req, res) || !requireAdmin(req, res)) return;
@@ -42,6 +44,7 @@ export class GridCellAdminController {
           minReports: Number(req.query.min_reports ?? 0),
           maxReports: req.query.max_reports === undefined ? undefined : Number(req.query.max_reports),
           onlyCleaned: String(req.query.only_cleaned) === "true",
+          areaId: req.query.area_id === undefined ? undefined : Number(req.query.area_id),
           page: Number(req.query.page ?? 1),
           limit: Number(req.query.limit ?? 20),
         });

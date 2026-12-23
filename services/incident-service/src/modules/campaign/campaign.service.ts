@@ -790,6 +790,7 @@ export class CampaignService {
         excludeMemberOrgsOfUserId: query.excludeMemberOrgsOfUserId,
         publicOnly: query.publicOnly,
         excludeDrafts: query.excludeDrafts,
+        area: query.area,
       },
       skip,
       take: limit,

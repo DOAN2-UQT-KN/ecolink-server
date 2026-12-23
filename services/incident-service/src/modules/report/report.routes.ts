@@ -33,6 +33,8 @@ router.get("/context", authenticate, reportController.getLocationContext);
 /**
  * @route   GET /api/v1/reports/search
  * @desc    Search and discover reports with filters and sorting. Optional `statuses` (comma-separated or repeated ints) filters `status IN statuses`. Each report includes duplicate_verification.
+ *          Admins only (403): `area_id`, with optional `area_view` (awaiting, approved, unhandled, verified)
+ *          and, for verified, `month` (YYYY-MM, Vietnam time). With area_id, latitude and longitude are ignored.
  * @access  Private
  */
 router.get("/search", authenticate, reportController.searchReports);

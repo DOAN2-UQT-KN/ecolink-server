@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import prisma from "../../config/prisma.client";
 import { GlobalStatus, ReportStatus } from "../../constants/status.enum";
 import { CAMPAIGN_PUBLIC_STATUSES, CampaignStatus, OWNER_ROLES } from "@da2/constants";
+import { areaRepository, type AreaFilter } from "../area/area.repository";
 import { CAMPAIGN_INCLUDE, CampaignWithReports } from "./campaign.entity";
 
 const SUBMISSION_STATUSES_AWAITING_REVIEW: number[] = [
@@ -62,6 +63,7 @@ export class CampaignRepository {
       excludeMemberOrgsOfUserId?: string;
       publicOnly?: boolean;
       excludeDrafts?: boolean;
+      area?: AreaFilter;
     };
     skip: number;
     take: number;
@@ -97,6 +99,7 @@ export class CampaignRepository {
             }
           : {},
       ],
+      ...(filters.area ? { id: { in: await areaRepository.campaignIds(filters.area) } } : {}),
       ...(filters.createdBy ? { createdBy: filters.createdBy } : {}),
       ...(filters.organizationId
         ? { organizationId: filters.organizationId }

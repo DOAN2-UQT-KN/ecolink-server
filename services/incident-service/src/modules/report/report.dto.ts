@@ -1,4 +1,5 @@
 import type { ModerationReasonCode, ReportCategory, RiskFlag, VerificationStatus, WasteType } from "@prisma/client";
+import type { AreaFilter } from "../area/area.repository";
 import type { OrganizationOwnerResponse } from "../organization/organization.dto";
 import type { ResourceVoteSummary } from "../vote/vote.dto";
 
@@ -127,6 +128,8 @@ export interface ReportSearchQuery {
 /** Server-only scope for repository search (GET /my); never take from client on /search. */
 export type ReportSearchWithScope = ReportSearchQuery & {
   scopedUserId?: string;
+  /** Admin-only (specs/028). */
+  area?: AreaFilter;
 };
 
 export interface DuplicateMediaMatch {

@@ -4,6 +4,7 @@ import { ReportEntity } from "./report.entity";
 import { ReportSearchWithScope } from "./report.dto";
 import { MODERATION_ORDER_BY, MODERATION_TAB_FILTER } from "../verification/moderation-filter";
 import { GlobalStatus, ReportStatus } from "../../constants/status.enum";
+import { areaRepository } from "../area/area.repository";
 
 /** Report row including non-deleted media links (for list/search responses). */
 export type ReportWithMediaFiles = Prisma.ReportGetPayload<{
@@ -133,6 +134,10 @@ export class ReportRepository {
 
     if (query.scopedUserId) {
       where.userId = query.scopedUserId;
+    }
+
+    if (query.area) {
+      where.id = { in: await areaRepository.reportIds(query.area) };
     }
 
     // Search filter

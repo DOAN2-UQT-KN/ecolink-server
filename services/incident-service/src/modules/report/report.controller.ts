@@ -7,6 +7,7 @@ import {
   sendHttpErrorResponse,
   sendSuccess,
 } from "../../constants/http-status";
+import { areaFilterOf, reportAreaParams } from "../area/area-list-filter";
 import { reportService } from "./report.service";
 import { issueCapture } from "./capture/capture.service";
 import { suggestCategories } from "../verification/geo/category-suggest.service";
@@ -674,6 +675,7 @@ export class ReportController {
    * Search and discover reports
    */
   searchReports = [
+    ...reportAreaParams,
     ...reportSearchQueryValidators,
 
     async (req: Request, res: Response): Promise<void> => {
@@ -686,7 +688,7 @@ export class ReportController {
 
       try {
         const result = await reportService.searchReports(
-          buildReportSearchQuery(req),
+          { ...buildReportSearchQuery(req), area: areaFilterOf(req) },
           req.user?.userId,
           isPlatformAdmin(req.user?.role),
         );
