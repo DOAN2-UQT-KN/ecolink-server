@@ -20,10 +20,11 @@ class EmailNotificationChannel implements NotificationChannelStrategy {
     return apiType.toLowerCase() === "email";
   }
 
-  async deliver(
+  /** Renders and sends without storing anything. */
+  async send(
     job: SendNotificationJobPayload,
     normalizedPayload: Record<string, string>,
-  ): Promise<ChannelDeliveryResult> {
+  ) {
     const directTo = normalizedPayload.toEmail?.trim();
     let toEmail: string;
     if (directTo) {
@@ -53,11 +54,21 @@ class EmailNotificationChannel implements NotificationChannelStrategy {
     );
 
     const sendResult = await emailService.sendNotificationMail({
+      kind: job.kind,
       to: toEmail,
       subject: rendered.emailSubject || rendered.title,
       text: rendered.body,
       html: rendered.htmlBody || rendered.body,
     });
+
+    return { rendered, sendResult };
+  }
+
+  async deliver(
+    job: SendNotificationJobPayload,
+    normalizedPayload: Record<string, string>,
+  ): Promise<ChannelDeliveryResult> {
+    const { rendered, sendResult } = await this.send(job, normalizedPayload);
 
     const notification = await prisma.notification.create({
       data: {

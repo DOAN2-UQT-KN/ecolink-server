@@ -10,6 +10,9 @@ import {
 } from "../../queue/notification-job.types";
 import type { NotificationItemData } from "./notification.dto";
 import { allowsDirectToEmail } from "./direct-email-kinds";
+import { normalizePayload } from "../../channels/notification-channel.strategy";
+import { emailNotificationChannel } from "../../channels/email/email.channel";
+import { EmailSendError } from "../../channels/email/email.provider";
 
 const KIND_VALUES = Object.values(NotificationKind).filter(
   (v): v is NotificationKind => typeof v === "string",
@@ -40,6 +43,39 @@ function dtoFromRow(row: {
     readAt: row.readAt ? row.readAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/** Sent before answering and never stored: the payload holds the code in plain text. */
+async function sendOtpNow(
+  job: SendNotificationJobPayload,
+  res: Response,
+): Promise<void> {
+  try {
+    const { sendResult } = await emailNotificationChannel.send(
+      job,
+      normalizePayload(job.payload),
+    );
+    if (sendResult.sent) {
+      sendSuccess(res, HTTP_STATUS.OK, { accepted: true });
+    } else {
+      sendError(res, HTTP_STATUS.SERVICE_UNAVAILABLE);
+    }
+  } catch (e) {
+    // Anything thrown before the SMTP step means nothing was sent.
+    const failure = e instanceof EmailSendError ? e : undefined;
+    console.error(
+      `[notification-service] ORG_APPLICATION_OTP email ${
+        failure?.unconfirmed ? "unconfirmed" : "not sent"
+      }`,
+      { code: failure?.code, responseCode: failure?.responseCode },
+    );
+    sendError(
+      res,
+      failure?.unconfirmed
+        ? HTTP_STATUS.EMAIL_SEND_UNCONFIRMED
+        : HTTP_STATUS.SERVICE_UNAVAILABLE,
+    );
+  }
 }
 
 export const enqueueNotificationValidators = [
@@ -108,6 +144,11 @@ export const notificationController = {
           );
           return;
         }
+      }
+
+      if (jobPayload.kind === NotificationKind.ORG_APPLICATION_OTP) {
+        await sendOtpNow(jobPayload, res);
+        return;
       }
 
       await backgroundJobDispatcher.enqueue(

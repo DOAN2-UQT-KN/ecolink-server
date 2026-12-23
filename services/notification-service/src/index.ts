@@ -55,6 +55,13 @@ app.use("/api/v1/notifications", notificationRoutes);
 
 app.use(errorHandler);
 
+// Express 4 does not catch rejected async handlers, and Node exits on them: a short database outage stopped the service.
+// shortcut: the failed request gets no answer, move to Express 5 (or wrap the handlers) to send a 500.
+process.on("unhandledRejection", (reason) => {
+  // Not the whole object: an axios error carries the internal API key and the request body.
+  console.error("Unhandled rejection:", reason instanceof Error ? reason.stack : "unknown error");
+});
+
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Notification service running on port ${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || "development"}`);

@@ -22,14 +22,18 @@ function firstExistingPath(candidates: string[]): string | null {
   return null;
 }
 
-function compileFile(fullPath: string, cacheKey: string): Handlebars.TemplateDelegate {
+function compileFile(
+  fullPath: string,
+  cacheKey: string,
+  options?: CompileOptions,
+): Handlebars.TemplateDelegate {
   const cached = compiled.get(cacheKey);
   if (cached) {
     return cached;
   }
 
   const source = fs.readFileSync(fullPath, "utf8");
-  const tpl = Handlebars.compile(source, { strict: false });
+  const tpl = Handlebars.compile(source, { strict: false, ...options });
   compiled.set(cacheKey, tpl);
   return tpl;
 }
@@ -149,9 +153,11 @@ export class NotificationTemplateEngine {
     const subjectPath = resolveEmailTemplatePath(kind, "email.subject", locale);
     const textPath = resolveEmailTemplatePath(kind, "email.text", locale);
     const htmlPath = resolveEmailTemplatePath(kind, "email.html", locale);
+    // Subject and text are plain text: HTML entities would reach the reader literally.
+    const plain = { noEscape: true };
     return {
-      subject: compileFile(subjectPath, `${subjectPath}|tpl`)(data),
-      text: compileFile(textPath, `${textPath}|tpl`)(data),
+      subject: compileFile(subjectPath, `${subjectPath}|tpl`, plain)(data),
+      text: compileFile(textPath, `${textPath}|tpl`, plain)(data),
       html: compileFile(htmlPath, `${htmlPath}|tpl`)(data),
     };
   }

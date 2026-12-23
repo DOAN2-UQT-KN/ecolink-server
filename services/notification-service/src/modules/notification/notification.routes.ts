@@ -12,7 +12,8 @@ const router = Router();
 
 /**
  * @route   POST /api/v1/notifications/jobs
- * @desc    Enqueue a notification job (email or website). Processed asynchronously by the worker.
+ * @desc    Enqueue a notification job (email or website). Processed asynchronously by the worker,
+ *          except ORG_APPLICATION_OTP, which is sent before the answer and never stored.
  * @access  Internal API key
  */
 router.post(
