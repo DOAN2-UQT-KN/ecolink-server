@@ -292,6 +292,21 @@ export const HTTP_STATUS = {
     "No support request was sent",
     "AREA_SUPPORT_NOT_SENT",
   ),
+  OPERATING_AREA_REQUIRED: createStatus(
+    400,
+    "Choose at least one operating area",
+    "OPERATING_AREA_REQUIRED",
+  ),
+  APPLICATION_AREA_MISSING: createStatus(
+    400,
+    "This application has no operating area. Ask the applicant for more information before approving it.",
+    "APPLICATION_AREA_MISSING",
+  ),
+  EMAIL_SEND_UNCONFIRMED: createStatus(
+    503,
+    "The email may have been sent",
+    "EMAIL_SEND_UNCONFIRMED",
+  ),
   AREA_INVITE_COOLDOWN: createStatus(
     409,
     "This area was already invited to verify in the last 7 days",

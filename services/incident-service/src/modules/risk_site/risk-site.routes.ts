@@ -6,8 +6,9 @@ const router = Router();
 
 /**
  * @route   GET /api/v1/risk-sites
- * @desc    High-risk cells of the active dumpsite-risk run, for the map: cell_key, latitude, longitude
- *          (cell centre), tier, and my_verdict when signed in. Never the raw score.
+ * @desc    Cells of the active dumpsite-risk run, for the map: cell_key, latitude, longitude (cell
+ *          centre), tier, and my_verdict when signed in. Never the raw score. Query: tier, a comma list
+ *          of high, medium, low (default high).
  * @access  Public
  */
 router.get("/", optionalAuthenticate, riskSiteController.map);
@@ -16,7 +17,8 @@ router.get("/", optionalAuthenticate, riskSiteController.map);
  * @route   GET /api/v1/risk-sites/near
  * @desc    Cells to ask the caller about around lat/lng (radius_m, default 1000): cells an organization
  *          asked to check, high cells, and a small sample of other cells, nearest first, at most 5.
- *          Cells the caller already answered in this run are left out.
+ *          Cells the caller already answered in this run are left out. With tier (as above), the
+ *          nearest cells of those levels, requested ones first, and no sample.
  * @access  Private
  */
 router.get("/near", authenticate, riskSiteController.near);
@@ -51,7 +53,8 @@ export const adminRiskSiteRouter = Router();
 /**
  * @route   GET /api/v1/admin/risk-sites
  * @desc    Per run and cell: how many people said "trash" / "none", the status that gives, the raw
- *          score, the tier the cell was asked in, and reports created from it. Query: page, limit.
+ *          score, the tier the cell was asked in, reports created from it, and its area (null outside
+ *          all). Query: area_id, page, limit.
  * @access  Private (admin)
  */
 adminRiskSiteRouter.get("/", authenticate, riskSiteController.adminList);

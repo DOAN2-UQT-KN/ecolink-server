@@ -78,6 +78,17 @@ export const areaSuggestionRepository = {
                        ${origin(q)}, ${q.radiusM})`;
   },
 
+  /** Those of `cellKeys` whose centre lies in an operating area of the organization. */
+  async cellsInOperatingAreas(organizationId: string, cellKeys: string[]): Promise<string[]> {
+    const rows = await prisma.$queryRaw<{ cellKey: string }[]>`
+      SELECT k.key AS "cellKey"
+      FROM unnest(${cellKeys}::text[]) AS k(key)
+      CROSS JOIN LATERAL (SELECT ${keyCenter(Prisma.sql`k.key`)} AS pt) c
+      WHERE area_id_at(ST_Y(c.pt), ST_X(c.pt)) IN (
+        SELECT area_id FROM organization_areas WHERE organization_id = ${organizationId}::uuid)`;
+    return rows.map((r) => r.cellKey);
+  },
+
   /** Centre of one cell from its key. */
   async cellCenter(cellKey: string): Promise<{ latitude: number; longitude: number }> {
     const [row] = await prisma.$queryRaw<{ latitude: number; longitude: number }[]>`

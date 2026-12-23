@@ -281,6 +281,13 @@ app.use(
 );
 
 app.use(
+  "/api/v1/areas",
+  gatewayProxy(INCIDENT_SERVICE_URL, {
+    proxyReqPathResolver: (req) => `/api/v1/areas${req.url}`,
+  }),
+);
+
+app.use(
   "/api/v1/admin/areas",
   gatewayProxy(INCIDENT_SERVICE_URL, {
     proxyReqPathResolver: (req) => `/api/v1/admin/areas${req.url}`,

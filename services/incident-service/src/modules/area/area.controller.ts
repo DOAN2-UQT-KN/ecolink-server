@@ -57,10 +57,9 @@ export const areaController = {
   ],
 
   organizations: [
-    areaId,
-    validate,
+    ...pageList,
     handle(async (req, res) => {
-      sendSuccess(res, HTTP_STATUS.OK, await areaService.organizations(Number(req.params.areaId)));
+      sendSuccess(res, HTTP_STATUS.OK, await areaService.organizations(...pageArgs(req)));
     }),
   ],
 
@@ -120,6 +119,14 @@ export const areaController = {
         Number(req.query.limit ?? 20),
       );
       sendSuccess(res, HTTP_STATUS.OK, data);
+    }),
+  ],
+
+  riskCells: [
+    areaId,
+    validate,
+    handle(async (req, res) => {
+      sendSuccess(res, HTTP_STATUS.OK, await areaService.riskCells(Number(req.params.areaId)));
     }),
   ],
 

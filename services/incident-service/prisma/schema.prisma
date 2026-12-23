@@ -265,9 +265,23 @@ model Area {
   riskCells               RiskCell[]
   supportRequests         AreaSupportRequest[]
   verificationInvitations AreaVerificationInvitation[]
+  organizations           OrganizationArea[]
 
   @@index([geom], map: "areas_geom_gist", type: Gist)
   @@map("areas")
+}
+
+/// A ward an organization says it works in (specs/029).
+model OrganizationArea {
+  organizationId String @map("organization_id") @db.Uuid
+  areaId         Int    @map("area_id")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  area         Area         @relation(fields: [areaId], references: [id], onDelete: Restrict)
+
+  @@id([organizationId, areaId])
+  @@index([areaId])
+  @@map("organization_areas")
 }
 
 /// One organization asked by an admin to support an area (specs/028); never updated.
@@ -890,6 +904,7 @@ model Organization {
   application  OrganizationApplication?     @relation(fields: [applicationId], references: [id])
 
   areaSupportRequests AreaSupportRequest[]
+  operatingAreas      OrganizationArea[]
 
   @@index([deletedAt])
   @@index([trustTier, status])

@@ -69,6 +69,8 @@ export class OrganizationRepository {
       slug?: string;
       rejectReason?: string | null;
       updatedBy?: string | null;
+      /** Replaces the operating areas. */
+      areaIds?: number[];
     },
   ) {
     return this.prisma.organization.update({
@@ -100,6 +102,12 @@ export class OrganizationRepository {
           rejectReason: data.rejectReason,
         }),
         ...(data.updatedBy !== undefined && { updatedBy: data.updatedBy }),
+        ...(data.areaIds !== undefined && {
+          operatingAreas: {
+            deleteMany: {},
+            createMany: { data: data.areaIds.map((areaId) => ({ areaId })) },
+          },
+        }),
       },
     });
   }

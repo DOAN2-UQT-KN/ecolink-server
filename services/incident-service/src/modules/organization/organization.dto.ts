@@ -4,6 +4,7 @@ import type {
   OrgType,
   TrustTier,
 } from "@da2/constants";
+import type { OperatingArea } from "../area/operating-areas";
 
 /**
  * Body for POST /api/v1/organizations (internal only; JSON keys may be snake_case and the
@@ -56,6 +57,8 @@ export interface UpdateOrganizationBody {
   /** Omit to leave unchanged; send `null` to clear. */
   backgroundUrl?: string | null;
   contactEmail?: string;
+  /** The complete new set of operating areas (`area_ids`). Omit to leave unchanged. */
+  areaIds?: number[];
 }
 
 /** An owner with their role in the organization. */
@@ -100,6 +103,8 @@ export interface OrganizationResponse {
    * in; these are the users who act for it. Never empty for an active organization.
    */
   owners: OrganizationOwnerWithRoleResponse[];
+  /** Areas where the organization works, sorted by name; `[]` when none. */
+  operatingAreas: OperatingArea[];
   /**
    * The viewer's role in this organization (`OrgMemberRole`), or null when not a member.
    * Only on viewer-aware endpoints.

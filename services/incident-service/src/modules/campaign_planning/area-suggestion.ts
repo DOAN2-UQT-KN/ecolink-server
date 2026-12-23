@@ -25,13 +25,15 @@ export const RECENTLY_CLEANED_DAYS = 30;
 const WAIT_CAP_DAYS = 60;
 /** Unknown severity counts as the middle of 1..5. */
 const DEFAULT_SEVERITY = 3;
-/** Points per severity level; every other term together stays below one level (see scoreArea). */
+/** Points per severity level. */
 const SEVERITY_WEIGHT = 2;
 const COUNT_WEIGHT = 1.5;
 const WAIT_WEIGHT = 2;
 const DISTANCE_WEIGHT = 1;
 /** Risk only ever adds, and high + the whole distance term (0.9 + 1) stays below one severity level. */
 const RISK_BONUS: Record<RiskTier, number> = { high: 0.9, medium: 0.45, low: 0 };
+/** A place in an operating area of the organization gains as much as one severity level. */
+const OPERATING_AREA_BONUS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Free reports (approved, not held by another campaign) of one area. */
@@ -76,6 +78,8 @@ export interface AreaSuggestion {
   reportIds: string[];
   lastCleanedAt: Date | null;
   suggestedAction: SuggestedActionValue;
+  /** The cell's centre lies in an operating area of the organization. */
+  inOperatingArea: boolean;
   score: number;
 }
 
@@ -101,7 +105,7 @@ export function suggestAction(args: {
 /**
  * Score of an area with free reports. Severity leads; count, waiting time and distance refine it;
  * risk is a small bonus that never subtracts, so a low (or missing) forecast can never push a
- * serious existing dumpsite below a milder one.
+ * serious existing dumpsite below a milder one. An operating area counts as one severity level.
  */
 export function scoreArea(args: {
   maxSeverity: number | null;
@@ -110,6 +114,7 @@ export function scoreArea(args: {
   distanceKm: number;
   radiusKm: number;
   riskLevel: RiskTier | null;
+  inOperatingArea: boolean;
 }): number {
   const severity = args.maxSeverity ?? DEFAULT_SEVERITY;
   const wait = Math.min(Math.max(args.waitingDays, 0), WAIT_CAP_DAYS) / WAIT_CAP_DAYS;
@@ -119,7 +124,8 @@ export function scoreArea(args: {
     COUNT_WEIGHT * Math.log2(1 + args.freeReportCount) +
     WAIT_WEIGHT * wait -
     DISTANCE_WEIGHT * distance +
-    (args.riskLevel ? RISK_BONUS[args.riskLevel] : 0)
+    (args.riskLevel ? RISK_BONUS[args.riskLevel] : 0) +
+    (args.inOperatingArea ? OPERATING_AREA_BONUS : 0)
   );
 }
 
@@ -129,6 +135,8 @@ export function buildAreaSuggestions(args: {
   reports: ReportAreaRow[];
   risks: RiskCellRow[];
   history: GridHistoryRow[];
+  /** Keys of the cells in the organization's operating areas. */
+  operatingAreaCells: Set<string>;
   thresholds: Pick<RiskThresholds, "high" | "medium"> | null;
   origin: { latitude: number; longitude: number };
   radiusKm: number;
@@ -152,6 +160,7 @@ export function buildAreaSuggestions(args: {
     // A risky cell with no reports and no history is listed only when the risk is high.
     if (!rep && !hist && riskLevel !== "high") continue;
 
+    const inOperatingArea = args.operatingAreaCells.has(cellKey);
     const center = rep ?? risk ?? hist!;
     const distanceKm = haversineKm(args.origin, {
       latitude: center.centerLat,
@@ -165,6 +174,7 @@ export function buildAreaSuggestions(args: {
           distanceKm,
           radiusKm: args.radiusKm,
           riskLevel,
+          inOperatingArea,
         })
       : 0;
     areas.push({
@@ -179,11 +189,12 @@ export function buildAreaSuggestions(args: {
       reportIds: rep?.reportIds ?? [],
       lastCleanedAt,
       suggestedAction,
+      inOperatingArea,
       score: Math.round(score * 100) / 100,
     });
   }
 
-  // Areas the organization can clean come first; the rest by forecast, then distance.
+  // Areas the organization can clean come first; the rest by forecast, operating area, then distance.
   areas.sort((a, b) => {
     const tierA = a.freeReportCount > 0 ? 1 : 0;
     const tierB = b.freeReportCount > 0 ? 1 : 0;
@@ -192,6 +203,7 @@ export function buildAreaSuggestions(args: {
     const riskA = a.riskLevel ? TIER_ORDER[a.riskLevel] : -1;
     const riskB = b.riskLevel ? TIER_ORDER[b.riskLevel] : -1;
     if (riskA !== riskB) return riskB - riskA;
+    if (a.inOperatingArea !== b.inOperatingArea) return a.inOperatingArea ? -1 : 1;
     return a.distanceKm - b.distanceKm;
   });
   return areas.slice(0, args.limit);

@@ -1,6 +1,5 @@
 import { Prisma, type Sos } from "@prisma/client";
 import {
-  CampaignStatus,
   SOS_DAILY_INVITES,
   SOS_RESPONDER_STATUS,
   SOS_TYPE,
@@ -10,7 +9,7 @@ import { OutboxEventType } from "../../outbox/outbox.types";
 import { getCampaignAdminNotifyUserIds } from "../campaign/campaign-completion-admin-notify.config";
 import { campaignTitleNotificationPayload } from "../campaign/campaign-i18n";
 import { managerRecipients } from "../campaign/campaign_registration/staffing-shared";
-import { organizationIdsNear } from "../organization/nearby-organizations";
+import { organizationIdsToAsk } from "../organization/nearby-organizations";
 import { organizationMemberRepository } from "../organization/organization_member.repository";
 import { frontendBaseUrl } from "../organization_application/organization-application-urls";
 
@@ -248,21 +247,11 @@ export async function inviteAvailableVolunteers(
 }
 
 /**
- * Other organizations near the SOS: their own location, or a meeting point of one of their
- * upcoming / active campaigns, within 5 km.
- */
-export async function nearbyOrganizationIds(tx: Tx, sos: Sos, organizationId: string): Promise<string[]> {
-  const here = Prisma.sql`ST_SetSRID(ST_MakePoint(${sos.longitude}, ${sos.latitude}), 4326)::geography`;
-  const ids = await organizationIdsNear(tx, here, [CampaignStatus.UPCOMING, CampaignStatus.ACTIVE]);
-  return ids.filter((id) => id !== organizationId);
-}
-
-/**
- * Priority 2: owners of nearby organizations, asked to lend people or tools. Manpower also asks
- * the admins here; hazard and medical reach the admins through priority 3 instead.
+ * Priority 2: owners of the organizations of `organizationIdsToAsk`, asked to lend people or tools.
+ * Manpower also asks the admins here; hazard and medical reach the admins through priority 3 instead.
  */
 export async function askNearbyOrganizations(tx: Tx, sos: Sos, ctx: SosContext): Promise<string[]> {
-  const orgIds = await nearbyOrganizationIds(tx, sos, ctx.campaign.organizationId);
+  const orgIds = await organizationIdsToAsk(tx, sos, ctx.campaign.organizationId);
   const owners = [...(await organizationMemberRepository.findOwnersByOrganizationIds(orgIds)).values()]
     .flat()
     .map((o) => o.userId);

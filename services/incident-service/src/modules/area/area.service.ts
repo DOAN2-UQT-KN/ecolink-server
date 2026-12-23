@@ -1,3 +1,4 @@
+import { CAMPAIGN_OPEN_STATUSES } from "@da2/constants";
 import type { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import prisma from "../../config/prisma.client";
@@ -13,8 +14,16 @@ import {
 } from "../organization/identity-user.client";
 import { activeRiskThresholds } from "../risk_cell/risk-tier";
 import { riskSiteService } from "../risk_site/risk-site.service";
-import { areaRisk, areaSuggestion, type AreaRisk, type AreaSuggestion } from "./area-rules";
+import {
+  areaRisk,
+  areaSuggestion,
+  VIETNAM_OFFSET_MS,
+  vietnamMonthStart,
+  type AreaRisk,
+  type AreaSuggestion,
+} from "./area-rules";
 import { areaRepository } from "./area.repository";
+import { operatingAreasOf } from "./operating-areas";
 
 interface AreaCounts {
   awaitingModerationCount: number;
@@ -27,6 +36,8 @@ interface AreaRow extends AreaCounts {
   id: number;
   name: string;
   riskLevel: AreaRisk;
+  /** The upcoming campaigns by status; adds up to `upcomingCampaignCount`. */
+  campaignsByStatus: { status: number; count: number }[];
   suggestion: AreaSuggestion;
 }
 
@@ -105,18 +116,15 @@ async function residentsNear(areaId: number): Promise<string[]> {
   }
 }
 
-const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
-
 /** The last `count` Vietnam calendar months, the current one included: names oldest first, and their bounds. */
 function lastMonths(count: number) {
   const local = new Date(Date.now() + VIETNAM_OFFSET_MS);
-  const monthStart = (ago: number) => Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - ago, 1);
+  const [year, month] = [local.getUTCFullYear(), local.getUTCMonth()];
   return {
-    names: Array.from({ length: count }, (_, i) => new Date(monthStart(count - 1 - i)).toISOString().slice(0, 7)),
-    period: {
-      from: new Date(monthStart(count - 1) - VIETNAM_OFFSET_MS),
-      to: new Date(monthStart(-1) - VIETNAM_OFFSET_MS),
-    },
+    names: Array.from({ length: count }, (_, i) =>
+      new Date(Date.UTC(year, month - (count - 1 - i), 1)).toISOString().slice(0, 7),
+    ),
+    period: { from: vietnamMonthStart(year, month - (count - 1)), to: vietnamMonthStart(year, month + 1) },
   };
 }
 
@@ -146,34 +154,30 @@ export const areaService = {
   campaigns: (areaId: number, page: number, limit: number) =>
     areaPage(areaRepository.upcomingCampaignsOf, areaId, page, limit),
 
-  /** Organizations that may be asked to support the area, least asked lately first. */
-  async organizations(areaId: number) {
-    await requireArea(areaId);
-    const organizations = await areaRepository.organizationsNear(areaId);
-    const recent = await areaRepository.supportRequestsSince(
-      organizations.map((o) => o.id),
-      new Date(Date.now() - SUPPORT_WAIT_MS),
+  /** Every organization that can be notified, the most relevant for the area first. */
+  async organizations(areaId: number, page: number, limit: number) {
+    const since = new Date(Date.now() - SUPPORT_WAIT_MS);
+    const data = await areaPage(
+      (id, take, skip) => areaRepository.organizationsByDistance(id, since, take, skip),
+      areaId,
+      page,
+      limit,
     );
-    const items = organizations.map((o) => {
-      const requests = recent.filter((r) => r.organizationId === o.id);
-      const asked = requests.filter((r) => r.areaId === areaId).map((r) => r.createdAt.getTime());
-      const lastAsked = asked.length ? Math.max(...asked) : null;
-      return {
-        id: o.id,
-        name: o.name,
-        logoUrl: o.logoUrl,
-        recentRequestCount: requests.length,
-        lastAskedAt: lastAsked === null ? null : new Date(lastAsked),
-        nextAllowedAt: lastAsked === null ? null : new Date(lastAsked + SUPPORT_WAIT_MS),
-      };
-    });
-    items.sort((a, b) => a.recentRequestCount - b.recentRequestCount || a.name.localeCompare(b.name, "vi"));
-    return { items };
+    const areasOf = await operatingAreasOf(data.items.map((o) => o.id));
+    return {
+      ...data,
+      items: data.items.map((o) => ({
+        ...o,
+        // Sorted by name already; this area moves to the front.
+        operatingAreas: (areasOf.get(o.id) ?? []).sort((a, b) => Number(b.id === areaId) - Number(a.id === areaId)),
+        nextAllowedAt: o.lastAskedAt && new Date(o.lastAskedAt.getTime() + SUPPORT_WAIT_MS),
+      })),
+    };
   },
 
   /**
-   * Asks the owners of the chosen organizations to support the area. Those no longer eligible or
-   * asked about it in the last 7 days are skipped; 409 with the same list when none is left.
+   * Asks the owners of the chosen organizations to support the area. Those that can no longer be
+   * notified or were asked about it in the last 7 days are skipped; 409 with the same list when none is left.
    */
   async sendSupportRequests(areaId: number, organizationIds: string[], note: string | null, sentBy: string) {
     return prisma.$transaction(
@@ -183,7 +187,8 @@ export const areaService = {
 
         // Taken and read under the lock: a send that waited sees the rows of the one before it.
         const now = new Date();
-        const eligible = new Map((await areaRepository.organizationsNear(areaId, tx)).map((o) => [o.id, o]));
+        const organizations = await areaRepository.organizationsToAsk(organizationIds, tx);
+        const eligible = new Map(organizations.map((o) => [o.id, o]));
         const since = new Date(now.getTime() - SUPPORT_WAIT_MS);
         const recent = await areaRepository.supportRequestsSince(organizationIds, since, tx);
         const askedAt = new Map(recent.filter((r) => r.areaId === areaId).map((r) => [r.organizationId, r.createdAt]));
@@ -262,6 +267,8 @@ export const areaService = {
         id: r.id,
         organizationId: r.organizationId,
         organizationName: r.organization.name,
+        organizationLogoUrl: r.organization.logoUrl,
+        organizationContactEmail: r.organization.contactEmail,
         sentByName: getUserProfile(senders, r.sentBy)?.name || null,
         note: r.note,
         approvedReportCount: r.approvedReportCount,
@@ -302,6 +309,12 @@ export const areaService = {
     // One extra row tells whether another page follows.
     const rows = await areaRepository.cleanupsOf(areaId, lastMonths(monthCount).period, limit + 1, offset);
     return { items: rows.slice(0, limit), nextCursor: rows.length > limit ? encodeCursor(offset + limit) : null };
+  },
+
+  /** The area's High and Medium forecast cells, for its map. */
+  async riskCells(areaId: number) {
+    await requireArea(areaId);
+    return riskSiteService.areaMap(areaId);
   },
 
   /** The area's High spots by what is known about them, and whether it can be invited. */
@@ -403,7 +416,11 @@ export const areaService = {
     ]);
     const cells = new Map(cellRows.map((r) => [r.area_id, r]));
     const reports = new Map(reportRows.map((r) => [r.area_id, r]));
-    const campaigns = new Map(campaignRows.map((r) => [r.area_id, r]));
+    // An area with only closed campaigns keeps an empty entry: it is listed too.
+    const campaigns = new Map<number | null, AreaRow["campaignsByStatus"]>(campaignRows.map((r) => [r.area_id, []]));
+    for (const { area_id, status, total } of campaignRows) {
+      if (CAMPAIGN_OPEN_STATUSES.includes(status)) campaigns.get(area_id)!.push({ status, count: total });
+    }
 
     const counts = (areaId: number | null): AreaCounts => {
       const { awaiting, approved } = reports.get(areaId) ?? { awaiting: 0, approved: 0 };
@@ -411,7 +428,7 @@ export const areaService = {
         awaitingModerationCount: awaiting,
         approvedReportCount: approved,
         unhandledCount: awaiting + approved,
-        upcomingCampaignCount: campaigns.get(areaId)?.upcoming ?? 0,
+        upcomingCampaignCount: (campaigns.get(areaId) ?? []).reduce((n, c) => n + c.count, 0),
       };
     };
 
@@ -425,7 +442,7 @@ export const areaService = {
           unhandled: c.unhandledCount,
           upcoming: c.upcomingCampaignCount,
         });
-        return { id, name, riskLevel, ...c, suggestion };
+        return { id, name, riskLevel, ...c, campaignsByStatus: campaigns.get(id) ?? [], suggestion };
       })
       // Names are compared here, not in SQL: the database's collation differs per environment.
       .sort(

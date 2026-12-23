@@ -63,6 +63,7 @@ import {
   TranslationResourceType,
 } from "../../constants/job-type.enum";
 import { onMemberGone, onRightsReduced } from "../campaign/campaign_manager/campaign-team-cleanup";
+import { operatingAreasOf, resolveOperatingAreas } from "../area/operating-areas";
 
 /**
  * Best-effort enqueue of a TRANSLATE_TEXT job for an organization. Failure is
@@ -93,7 +94,7 @@ function enqueueOrganizationTranslationJob(
     });
 }
 
-type OrganizationCore = Omit<OrganizationResponse, "owners">;
+type OrganizationCore = Omit<OrganizationResponse, "owners" | "operatingAreas">;
 
 export class OrganizationService {
   private organizationCoreFromRow(row: Organization): OrganizationCore {
@@ -133,14 +134,15 @@ export class OrganizationService {
     return withOwners;
   }
 
-  /** Attaches the active owners (owner / legal representative memberships) with profiles. */
+  /** Attaches the operating areas and the active owners (owner / legal representative) with profiles. */
   private async withOwners(
     cores: OrganizationCore[],
   ): Promise<OrganizationResponse[]> {
-    const ownersByOrg =
-      await organizationMemberRepository.findOwnersByOrganizationIds(
-        cores.map((c) => c.id),
-      );
+    const organizationIds = cores.map((c) => c.id);
+    const [ownersByOrg, areasByOrg] = await Promise.all([
+      organizationMemberRepository.findOwnersByOrganizationIds(organizationIds),
+      operatingAreasOf(organizationIds),
+    ]);
     const userIds = [
       ...new Set(
         [...ownersByOrg.values()].flat().map((owner) => owner.userId),
@@ -149,6 +151,7 @@ export class OrganizationService {
     const map = await fetchOrganizationOwnersByUserIds(userIds);
     return cores.map((c) => ({
       ...c,
+      operatingAreas: areasByOrg.get(c.id) ?? [],
       owners: (ownersByOrg.get(c.id) ?? []).map(
         (owner): OrganizationOwnerWithRoleResponse => ({
           ...(getUserProfile(map, owner.userId) ??
@@ -555,6 +558,14 @@ export class OrganizationService {
     }
     await this.assertPermission(organizationId, ownerId, OrgPermission.ORG_EDIT);
 
+    let areaIds: number[] | undefined;
+    if (body.areaIds !== undefined) {
+      if (body.areaIds.length === 0) {
+        throw new HttpError(HTTP_STATUS.OPERATING_AREA_REQUIRED);
+      }
+      areaIds = (await resolveOperatingAreas(body.areaIds)).map((area) => area.id);
+    }
+
     const prevEmailNorm = org.contactEmail?.toLowerCase().trim() ?? "";
     const nextName = body.name !== undefined ? body.name.trim() : org.name;
     const nextEmail =
@@ -571,6 +582,7 @@ export class OrganizationService {
 
     const patch: Parameters<typeof organizationRepository.update>[1] = {
       updatedBy: ownerId,
+      areaIds,
     };
 
     if (!org.slug) {

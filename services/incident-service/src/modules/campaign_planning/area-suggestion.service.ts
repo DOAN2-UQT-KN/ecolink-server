@@ -26,6 +26,8 @@ async function activeRun() {
 }
 
 async function suggest(args: {
+  /** Whose operating areas count; null when the order does not matter. */
+  organizationId: string | null;
   latitude: number;
   longitude: number;
   radiusKm: number;
@@ -51,10 +53,16 @@ async function suggest(args: {
           ...history.map((h) => h.cellKey),
         ])
       : [];
+  const cellKeys = [...new Set([...reports, ...history, ...risks].map((c) => c.cellKey))];
+  const operatingAreaCells =
+    args.organizationId && cellKeys.length > 0
+      ? await areaSuggestionRepository.cellsInOperatingAreas(args.organizationId, cellKeys)
+      : [];
   const areas = buildAreaSuggestions({
     reports,
     risks,
     history,
+    operatingAreaCells: new Set(operatingAreaCells),
     thresholds,
     origin: { latitude: args.latitude, longitude: args.longitude },
     radiusKm: args.radiusKm,
@@ -102,6 +110,7 @@ export const areaSuggestionService = {
     const center = await areaSuggestionRepository.cellCenter(cellKey);
     const result = await suggest({
       ...center,
+      organizationId: null,
       radiusKm: CELL_LOOKUP_RADIUS_KM,
       limit: Number.MAX_SAFE_INTEGER,
       campaignId,

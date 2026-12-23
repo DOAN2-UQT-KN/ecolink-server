@@ -45,12 +45,12 @@ export class OrganizationApplicationOtpRepository {
 
   /**
    * Burns every still-usable row of a purpose for one address, so an older mail in the inbox
-   * stops working. `excludeId` spares the code we just issued.
+   * stops working. `createdBefore` spares the code just sent and any requested after it.
    */
   async expireActiveFor(
     email: string,
     purpose: OtpPurposeValue,
-    excludeId?: string,
+    createdBefore?: Date,
   ) {
     return this.prisma.organizationApplicationOtp.updateMany({
       where: {
@@ -58,7 +58,7 @@ export class OrganizationApplicationOtpRepository {
         purpose,
         usedAt: null,
         expiresAt: { gt: new Date() },
-        ...(excludeId ? { id: { not: excludeId } } : {}),
+        ...(createdBefore ? { createdAt: { lt: createdBefore } } : {}),
       },
       data: { expiresAt: new Date() },
     });
@@ -72,11 +72,10 @@ export class OrganizationApplicationOtpRepository {
     return this.prisma.organizationApplicationOtp.delete({ where: { id } });
   }
 
-  /** Most recent unused, unexpired row — the only one a code is checked against. */
-  async findActive(email: string, purpose: OtpPurposeValue) {
-    return this.prisma.organizationApplicationOtp.findFirst({
+  /** Every unused, unexpired row: a send with an unknown outcome leaves several usable. */
+  async findAllActive(email: string, purpose: OtpPurposeValue) {
+    return this.prisma.organizationApplicationOtp.findMany({
       where: { email, purpose, usedAt: null, expiresAt: { gt: new Date() } },
-      orderBy: { createdAt: "desc" },
     });
   }
 
@@ -87,9 +86,9 @@ export class OrganizationApplicationOtpRepository {
     });
   }
 
-  async incrementAttempts(id: string) {
-    return this.prisma.organizationApplicationOtp.update({
-      where: { id },
+  async incrementAttempts(ids: string[]) {
+    return this.prisma.organizationApplicationOtp.updateMany({
+      where: { id: { in: ids } },
       data: { attempts: { increment: 1 } },
     });
   }
@@ -101,11 +100,22 @@ export class OrganizationApplicationOtpRepository {
     });
   }
 
-  /** Counts codes issued for one address inside a window (second line after the IP limiter). */
-  async countIssuedSince(email: string, since: Date) {
-    return this.prisma.organizationApplicationOtp.count({
-      where: { email, purpose: OtpPurpose.OTP, createdAt: { gte: since } },
+  /**
+   * When an address that used its `max` codes an hour may ask again: one hour after its
+   * `max`-th newest code. Null while it is under the limit.
+   */
+  async nextAllowedAt(email: string, max: number): Promise<Date | null> {
+    const hourMs = 60 * 60 * 1000;
+    const row = await this.prisma.organizationApplicationOtp.findFirst({
+      where: {
+        email,
+        purpose: OtpPurpose.OTP,
+        createdAt: { gte: new Date(Date.now() - hourMs) },
+      },
+      orderBy: { createdAt: "desc" },
+      skip: max - 1,
     });
+    return row && new Date(row.createdAt.getTime() + hourMs);
   }
 }
 

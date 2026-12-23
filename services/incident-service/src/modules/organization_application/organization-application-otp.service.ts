@@ -1,5 +1,8 @@
 import { HTTP_STATUS, HttpError } from "../../constants/http-status";
-import { rateLimitDisabled } from "../../middleware/rate-limit.middleware";
+import {
+  OTP_MAX_PER_EMAIL,
+  rateLimitDisabled,
+} from "../../middleware/rate-limit.middleware";
 import {
   digestsMatch,
   generateNumericOtp,
@@ -16,13 +19,6 @@ import { buildApplicationResumeUrl } from "./organization-application-urls";
 const OTP_TTL_MS = Number(process.env.APPLICATION_OTP_TTL_MS ?? 10 * 60 * 1000);
 /** After this many wrong guesses the code is burned and a new one must be requested. */
 const MAX_OTP_ATTEMPTS = Number(process.env.APPLICATION_OTP_MAX_ATTEMPTS ?? 5);
-/**
- * Second line of defence behind the express-rate-limit middleware: that one lives in the
- * API process's memory, so it resets on deploy and is per-instance. This one is in the DB.
- */
-const MAX_OTP_PER_EMAIL_PER_HOUR = Number(
-  process.env.OTP_RATE_MAX_PER_EMAIL ?? 3,
-);
 /** The tracking link has to survive a slow review, so it lives far longer than the rest. */
 const TRACKING_TOKEN_TTL_MS = Number(
   process.env.APPLICATION_TRACKING_TOKEN_TTL_MS ?? 180 * 24 * 60 * 60 * 1000,
@@ -40,6 +36,9 @@ export class OrganizationApplicationOtpService {
    * codes are left alone. Otherwise a mail outage would spend the applicant's three codes an
    * hour on codes they never received, locking them out of the form for an hour — which is
    * exactly the moment they most need it to work.
+   *
+   * When the outcome is unknown the mail may still arrive, so the new code is kept, and
+   * counted, next to the earlier ones.
    */
   async requestOtp(
     rawEmail: string,
@@ -47,18 +46,20 @@ export class OrganizationApplicationOtpService {
     const email = normalizeEmail(rawEmail);
 
     // Two counters guard this endpoint — the middleware's in-memory one and this DB one.
+    // The middleware's resets on deploy and is per-instance; this one does not.
     // The dev escape hatch has to lift both, otherwise it only half works.
     if (!rateLimitDisabled()) {
-      const issuedLastHour =
-        await organizationApplicationOtpRepository.countIssuedSince(
+      const nextAllowedAt =
+        await organizationApplicationOtpRepository.nextAllowedAt(
           email,
-          new Date(Date.now() - 60 * 60 * 1000),
+          OTP_MAX_PER_EMAIL,
         );
-      if (issuedLastHour >= MAX_OTP_PER_EMAIL_PER_HOUR) {
+      if (nextAllowedAt) {
         throw new HttpError(
           HTTP_STATUS.TOO_MANY_REQUESTS.withMessage(
             "Too many verification codes requested for this email, try again later",
           ),
+          { nextAllowedAt: nextAllowedAt.toISOString() },
         );
       }
     }
@@ -79,14 +80,23 @@ export class OrganizationApplicationOtpService {
       expiresAt,
     });
 
-    try {
-      await enqueueApplicationOtpEmail({
-        toEmail: email,
-        otp,
-        expiresInMinutes: Math.round(OTP_TTL_MS / 60000),
-        applyUrl: buildApplicationResumeUrl(linkToken),
+    const result = await enqueueApplicationOtpEmail({
+      toEmail: email,
+      otp,
+      expiresInMinutes: Math.round(OTP_TTL_MS / 60000),
+      applyUrl: buildApplicationResumeUrl(linkToken),
+    });
+    if (result.outcome !== "sent") {
+      console.error(
+        `[organization-application] OTP email ${result.outcome}: ${result.reason} (status ${result.status ?? "none"})`,
+      );
+    }
+    if (result.outcome === "unknown") {
+      throw new HttpError(HTTP_STATUS.EMAIL_SEND_UNCONFIRMED, {
+        expiresAt: expiresAt.toISOString(),
       });
-    } catch (error) {
+    }
+    if (result.outcome === "not_sent") {
       // Telling the caller "sent" when it was not would leave them waiting for a mail that
       // never arrives, so this failure is surfaced — but only after undoing the write.
       await Promise.all(
@@ -96,10 +106,9 @@ export class OrganizationApplicationOtpService {
       ).catch((cleanupError) => {
         console.error(
           "[organization-application] failed to roll back an unsent OTP:",
-          cleanupError,
+          cleanupError instanceof Error ? cleanupError.message : "unknown error",
         );
       });
-      console.error("[organization-application] failed to send OTP:", error);
       throw new HttpError(
         HTTP_STATUS.SERVICE_UNAVAILABLE.withMessage(
           "Could not send the verification code, please try again",
@@ -109,15 +118,17 @@ export class OrganizationApplicationOtpService {
 
     // Only now that the new code is on its way do older ones stop working; expiring them up
     // front would kill a perfectly good code sitting in the inbox whenever a send fails.
+    // Only older ones, so that of two parallel requests the newest code wins whichever ends
+    // last. The link row is written after its code, hence the code's time for both.
     await organizationApplicationOtpRepository.expireActiveFor(
       email,
       OtpPurpose.OTP,
-      issued.id,
+      issued.createdAt,
     );
     await organizationApplicationOtpRepository.expireActiveFor(
       email,
       OtpPurpose.LINK,
-      link.id,
+      issued.createdAt,
     );
 
     return { sentAt: issued.createdAt, expiresAt };
@@ -155,25 +166,38 @@ export class OrganizationApplicationOtpService {
    */
   async verifyOtp(rawEmail: string, otp: string): Promise<string> {
     const email = normalizeEmail(rawEmail);
-    const record = await organizationApplicationOtpRepository.findActive(
+    const active = await organizationApplicationOtpRepository.findAllActive(
       email,
       OtpPurpose.OTP,
     );
-    if (!record) {
+    if (active.length === 0) {
       throw new HttpError(HTTP_STATUS.OTP_INVALID);
     }
 
-    if (record.attempts >= MAX_OTP_ATTEMPTS) {
-      await organizationApplicationOtpRepository.markUsed(record.id);
+    const live = active.filter((row) => row.attempts < MAX_OTP_ATTEMPTS);
+    if (live.length === 0) {
+      await organizationApplicationOtpRepository.expireActiveFor(
+        email,
+        OtpPurpose.OTP,
+      );
       throw new HttpError(HTTP_STATUS.OTP_TOO_MANY_ATTEMPTS);
     }
 
-    if (!digestsMatch(record.codeHash, hashOpaqueToken(otp.trim()))) {
-      await organizationApplicationOtpRepository.incrementAttempts(record.id);
+    const digest = hashOpaqueToken(otp.trim());
+    const match = live.find((row) => digestsMatch(row.codeHash, digest));
+    if (!match) {
+      // Counted against each live code, so holding several gives no extra guesses.
+      await organizationApplicationOtpRepository.incrementAttempts(
+        live.map((row) => row.id),
+      );
       throw new HttpError(HTTP_STATUS.OTP_INVALID);
     }
 
-    await organizationApplicationOtpRepository.markUsed(record.id);
+    await organizationApplicationOtpRepository.markUsed(match.id);
+    await organizationApplicationOtpRepository.expireActiveFor(
+      email,
+      OtpPurpose.OTP,
+    );
     await organizationApplicationOtpRepository.expireActiveFor(
       email,
       OtpPurpose.LINK,

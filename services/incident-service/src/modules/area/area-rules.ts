@@ -7,6 +7,12 @@ export type AreaSuggestion =
   | "CLEAR_BACKLOG"
   | "NO_ACTION";
 
+export const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Midnight in Vietnam (UTC+7 all year) on the 1st of a month; `month` from 0, overflow allowed. */
+export const vietnamMonthStart = (year: number, month: number) =>
+  new Date(Date.UTC(year, month, 1) - VIETNAM_OFFSET_MS);
+
 /** Unhandled reports from which an area has a backlog. */
 const BACKLOG = 10;
 

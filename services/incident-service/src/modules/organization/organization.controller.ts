@@ -538,6 +538,11 @@ export class OrganizationController {
       .isLength({ max: 320 })
       .isEmail()
       .withMessage("contact_email must be a valid email"),
+    body("areaIds")
+      .optional()
+      .isArray({ max: 168 })
+      .withMessage("area_ids must be an array of at most 168 ids"),
+    body("areaIds.*").isInt({ min: 1, max: 2147483647 }).toInt(),
     body().custom((_value, { req }) => {
       const b = req.body as Record<string, unknown>;
       const has =
@@ -547,10 +552,11 @@ export class OrganizationController {
         b.descriptionEn !== undefined ||
         b.logoUrl !== undefined ||
         b.backgroundUrl !== undefined ||
-        b.contactEmail !== undefined;
+        b.contactEmail !== undefined ||
+        b.areaIds !== undefined;
       if (!has) {
         throw new Error(
-          "At least one of name, description, logo_url, background_url, contact_email is required",
+          "At least one of name, description, logo_url, background_url, contact_email, area_ids is required",
         );
       }
       return true;

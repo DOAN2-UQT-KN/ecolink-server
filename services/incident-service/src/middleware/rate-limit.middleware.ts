@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
-import rateLimit, { Options } from "express-rate-limit";
+import rateLimit, { AugmentedRequest, Options } from "express-rate-limit";
 import { HTTP_STATUS, sendError } from "../constants/http-status";
+import { organizationApplicationOtpRepository } from "../modules/organization_application/organization-application-otp.repository";
 
 /**
  * Fixed-window rate limiting for the public (unauthenticated) application endpoints.
@@ -21,9 +22,17 @@ function clientIpKey(req: Request): string {
   return `ip:${(clientIp(req) ?? "unknown").toLowerCase()}`;
 }
 
-function tooManyRequests(message: string) {
-  return (_req: Request, res: Response): void => {
-    sendError(res, HTTP_STATUS.TOO_MANY_REQUESTS.withMessage(message));
+function tooManyRequests({ message, nextAllowedAt }: RateLimitSpec) {
+  return async (req: Request, res: Response): Promise<void> => {
+    // `rateLimit` is what this very limiter just counted; its store always sets the time.
+    const resetTime = (req as AugmentedRequest).rateLimit.resetTime!;
+    sendError(
+      res,
+      HTTP_STATUS.TOO_MANY_REQUESTS.withMessage(message),
+      nextAllowedAt && {
+        nextAllowedAt: (await nextAllowedAt(req, resetTime)).toISOString(),
+      },
+    );
   };
 }
 
@@ -61,9 +70,12 @@ interface RateLimitSpec {
   /**
    * Give the attempt back when the response is 4xx/5xx. Use it where the budget protects
    * something the request only consumes on success (a mailbox), not where it protects the
-   * service itself from being hammered.
+   * service itself from being hammered. A controller that sets `res.locals.emailMaybeSent`
+   * keeps the attempt counted.
    */
   refundFailedRequests?: boolean;
+  /** Adds `next_allowed_at` to the 429. Must not reject: the library does not await it. */
+  nextAllowedAt?: (req: Request, resetTime: Date) => Date | Promise<Date>;
 }
 
 export function createRateLimiter(spec: RateLimitSpec) {
@@ -73,8 +85,10 @@ export function createRateLimiter(spec: RateLimitSpec) {
     standardHeaders: "draft-7",
     legacyHeaders: false,
     keyGenerator: spec.keyGenerator ?? clientIpKey,
-    handler: tooManyRequests(spec.message),
+    handler: tooManyRequests(spec),
     skipFailedRequests: spec.refundFailedRequests ?? false,
+    requestWasSuccessful: (_req, res) =>
+      res.statusCode < 400 || res.locals.emailMaybeSent === true,
     // Evaluated per request rather than at module load, so the flag is honoured even when
     // the limiters were built before dotenv finished.
     skip: () => {
@@ -90,19 +104,42 @@ export function createRateLimiter(spec: RateLimitSpec) {
 }
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
+/** Shared with the database check in the OTP service. */
+export const OTP_MAX_PER_EMAIL = Number(process.env.OTP_RATE_MAX_PER_EMAIL ?? 3);
+
+function otpEmailOf(req: Request): string {
+  return String(req.body?.email ?? "").trim().toLowerCase();
+}
+
+/**
+ * A refunded failure can open this limiter's window before the first counted code, so its
+ * reset time alone may be too early: the database check would still refuse then.
+ */
+async function otpNextAllowedAt(req: Request, resetTime: Date): Promise<Date> {
+  const fromDb = await organizationApplicationOtpRepository
+    .nextAllowedAt(otpEmailOf(req), OTP_MAX_PER_EMAIL)
+    .catch((error) => {
+      console.error(
+        "[rate-limit] could not read the OTP limit:",
+        error instanceof Error ? error.message : "unknown error",
+      );
+      return null;
+    });
+  return fromDb && fromDb > resetTime ? fromDb : resetTime;
+}
 
 /**
  * 3 OTP requests per email per hour. This budget exists to stop one mailbox being spammed,
- * so only a code that actually went out should spend it — a mail outage must not lock the
+ * so only a code that went out, or may have, should spend it — a mail outage must not lock the
  * applicant out of the form.
  */
 export const otpPerEmailLimiter = createRateLimiter({
   windowMs: Number(process.env.OTP_RATE_WINDOW_MS ?? ONE_HOUR_MS),
-  max: Number(process.env.OTP_RATE_MAX_PER_EMAIL ?? 3),
+  max: OTP_MAX_PER_EMAIL,
   message: "Too many verification codes requested for this email, try again later",
-  keyGenerator: (req) =>
-    `email:${String(req.body?.email ?? "").trim().toLowerCase()}`,
+  keyGenerator: (req) => `email:${otpEmailOf(req)}`,
   refundFailedRequests: true,
+  nextAllowedAt: otpNextAllowedAt,
 });
 
 /**
@@ -113,6 +150,7 @@ export const otpPerIpLimiter = createRateLimiter({
   windowMs: Number(process.env.OTP_RATE_WINDOW_MS ?? ONE_HOUR_MS),
   max: Number(process.env.OTP_RATE_MAX_PER_IP ?? 10),
   message: "Too many verification codes requested from this network, try again later",
+  nextAllowedAt: (_req, resetTime) => resetTime,
 });
 
 /** Coarse guard on the remaining anonymous application endpoints. */

@@ -5,6 +5,8 @@
  * `snakeCaseResponseBody` translate at the edges, so everything here is camelCase.
  */
 
+import type { OperatingArea } from "../area/operating-areas";
+
 /* -------------------------------------------------------------------------- */
 /* P0 — email ownership                                                        */
 /* -------------------------------------------------------------------------- */
@@ -71,6 +73,10 @@ export interface ApplicationProfileInput {
   latitude?: number | null;
   longitude?: number | null;
   description?: string | null;
+  /** The complete set of operating areas (`area_ids`). Omit to keep, `[]` to clear. */
+  areaIds?: number[];
+  /** Stored and returned; written by the server from `areaIds` only. */
+  operatingAreas?: OperatingArea[];
 }
 
 export interface ApplicationChannelInput {

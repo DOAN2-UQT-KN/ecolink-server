@@ -1,7 +1,9 @@
 import { Request, Response } from "express";
 import { body, query, validationResult } from "express-validator";
 import { HTTP_STATUS, sendError, sendHttpErrorResponse, sendSuccess } from "../../constants/http-status";
+import { areaIdQuery } from "../area/area-list-filter";
 import { FEED_RADIUS_M } from "../feed/feed.dto";
+import type { RiskTier } from "../risk_cell/risk-tier";
 import { riskSiteService } from "./risk-site.service";
 
 function failedValidation(req: Request, res: Response): boolean {
@@ -12,6 +14,11 @@ function failedValidation(req: Request, res: Response): boolean {
 }
 
 const optionalNumber = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
+
+/** `?tier=high,medium`: levels to return. */
+const tierQuery = () => query("tier").optional().matches(/^(high|medium|low)(,(high|medium|low))*$/);
+const tiersOf = (req: Request) =>
+  req.query.tier === undefined ? undefined : (String(req.query.tier).split(",") as RiskTier[]);
 
 /** Runs the handler and turns an HttpError into its response. */
 const handle =
@@ -29,10 +36,11 @@ const handle =
   };
 
 export class RiskSiteController {
-  /** High cells of the active run for the map. Public; a signed-in caller also gets their answers. */
+  /** Cells of the active run for the map, high ones by default. Public; a signed-in caller also gets their answers. */
   map = [
+    tierQuery(),
     handle(async (req, res) => {
-      sendSuccess(res, HTTP_STATUS.OK, await riskSiteService.highCells(req.user?.userId ?? null));
+      sendSuccess(res, HTTP_STATUS.OK, await riskSiteService.mapCells(req.user?.userId ?? null, tiersOf(req)));
     }),
   ];
 
@@ -41,6 +49,7 @@ export class RiskSiteController {
     query("lat").isFloat({ min: -90, max: 90 }).toFloat(),
     query("lng").isFloat({ min: -180, max: 180 }).toFloat(),
     query("radius_m").optional().isInt({ min: 100, max: 3000 }).toInt(),
+    tierQuery(),
     handle(async (req, res) => {
       if (!req.user?.userId) return sendError(res, HTTP_STATUS.UNAUTHORIZED);
       const items = await riskSiteService.unansweredNear(
@@ -48,6 +57,7 @@ export class RiskSiteController {
         Number(req.query.lat),
         Number(req.query.lng),
         Number(req.query.radius_m ?? FEED_RADIUS_M.risk),
+        tiersOf(req),
       );
       sendSuccess(res, HTTP_STATUS.OK, { items });
     }),
@@ -122,6 +132,7 @@ export class RiskSiteController {
   adminList = [
     query("page").optional().isInt({ min: 1 }).toInt(),
     query("limit").optional().isInt({ min: 1, max: 100 }).toInt(),
+    areaIdQuery(),
     handle(async (req, res) => {
       if (!req.user?.userId) return sendError(res, HTTP_STATUS.UNAUTHORIZED);
       if (req.user.role?.toLowerCase() !== "admin") {
@@ -130,6 +141,7 @@ export class RiskSiteController {
       const result = await riskSiteService.listForAdmin({
         page: Number(req.query.page ?? 1),
         limit: Number(req.query.limit ?? 20),
+        areaId: req.query.area_id === undefined ? undefined : Number(req.query.area_id),
       });
       sendSuccess(res, HTTP_STATUS.OK, result);
     }),

@@ -31,7 +31,8 @@ router.get("/:areaId/campaigns", areaController.campaigns);
 
 /**
  * @route   GET /api/v1/admin/areas/:areaId/organizations
- * @desc    Organizations within 5 km that may be asked to support the area, least asked lately first.
+ * @desc    Every organization that can be notified: registered in the area first, then by distance to their
+ *          nearest operating area, those without areas last. Query: page, limit (max 100).
  * @access  Private (admin)
  */
 router.get("/:areaId/organizations", areaController.organizations);
@@ -45,11 +46,19 @@ router.get("/:areaId/support-requests", areaController.supportRequests);
 
 /**
  * @route   POST /api/v1/admin/areas/:areaId/support-requests
- * @desc    Ask the owners of nearby organizations to support the area, once per 7 days each. Body:
+ * @desc    Ask the owners of any listed organizations to support the area, once per 7 days each. Body:
  *          organization_ids (1 to 100), note (max 500). 409 AREA_SUPPORT_NOT_SENT when none was sent.
  * @access  Private (admin)
  */
 router.post("/:areaId/support-requests", areaController.sendSupportRequests);
+
+/**
+ * @route   GET /api/v1/admin/areas/:areaId/risk-cells
+ * @desc    High and medium cells of the active forecast in one area, for its map: centre, tier and what
+ *          is known about each (has_trash, no_trash, disputed, unanswered). Not paged.
+ * @access  Private (admin)
+ */
+router.get("/:areaId/risk-cells", areaController.riskCells);
 
 /**
  * @route   GET /api/v1/admin/areas/:areaId/verification

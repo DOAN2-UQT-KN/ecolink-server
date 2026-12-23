@@ -2,10 +2,11 @@ import { Prisma } from "@prisma/client";
 import { OrgPermission, hasOrgPermission } from "@da2/constants";
 import prisma from "../../config/prisma.client";
 import { HttpError, HTTP_STATUS } from "../../constants/http-status";
+import { areaRepository } from "../area/area.repository";
 import { haversineKm } from "../campaign/campaign-submit-validation";
 import { organizationMemberRepository } from "../organization/organization_member.repository";
 import { activeRiskThresholds, riskTier, runRiskThresholds, type RiskThresholds, type RiskTier } from "../risk_cell/risk-tier";
-import { pickPrompts, type PromptCandidate } from "./risk-prompt";
+import { pickOfTiers, pickPrompts, type PromptCandidate } from "./risk-prompt";
 import { resolveCellVerdict, type CellAnswer, type CellVerdictStatus, type RiskVerdict } from "./risk-cell-verdict";
 
 export type { RiskVerdict } from "./risk-cell-verdict";
@@ -19,6 +20,8 @@ export interface RiskPrompt {
   latitude: number;
   longitude: number;
   distanceM: number;
+  /** Only when the caller chose levels: a sampled cell must look like any other. */
+  tier?: RiskTier;
 }
 
 const NO_ACTIVE_RUN = HTTP_STATUS.CONFLICT.withMessage("No active risk model run");
@@ -63,12 +66,35 @@ async function answersOf(db: Db, cells: readonly { version: string; cellKey: str
 /** A verification request stays open until the cell has a verdict or a report from the forecast. */
 const isOpen = (status: CellVerdictStatus, reportCount: number) => status === "unconfirmed" && reportCount === 0;
 
+/**
+ * Cells of an area in run `t` scoring at least `minRisk`, with what is known about each. `unanswered`
+ * ones are still left to verify; a report without a verdict counts as with trash.
+ */
+async function areaCells(areaId: number, t: RiskThresholds, minRisk: number, db: Db = prisma) {
+  const cells = await db.riskCell.findMany({
+    where: { version: t.version, areaId, risk: { gte: minRisk } },
+    select: { cellKey: true, centerLat: true, centerLng: true, risk: true, _count: { select: { reports: true } } },
+    orderBy: { cellKey: "asc" },
+  });
+  const answers = await answersOf(db, cells.map((c) => ({ version: t.version, cellKey: c.cellKey })));
+  return cells.map((c) => {
+    const verdict = resolveCellVerdict(answers.get(cellId(t.version, c.cellKey)) ?? []);
+    const status = isOpen(verdict, c._count.reports)
+      ? ("unanswered" as const)
+      : verdict === "unconfirmed"
+        ? ("has_trash" as const)
+        : verdict;
+    return { cellKey: c.cellKey, latitude: c.centerLat, longitude: c.centerLng, tier: riskTier(c.risk, t), status };
+  });
+}
+
 export const riskSiteService = {
   /**
    * Cells within `radiusM` of the user they have not answered in the active run, picked by
-   * `pickPrompts` (requested cells, high cells, a sample of medium/low cells), nearest first.
+   * `pickPrompts` (requested cells, high cells, a sample of medium/low cells), nearest first. With
+   * `tiers`, the nearest cells of those levels instead.
    */
-  async unansweredNear(userId: string, lat: number, lng: number, radiusM: number): Promise<RiskPrompt[]> {
+  async unansweredNear(userId: string, lat: number, lng: number, radiusM: number, tiers?: readonly RiskTier[]): Promise<RiskPrompt[]> {
     const t = await activeRiskThresholds();
     if (!t) return [];
     // Bounding box first (cheap on plain columns), then the exact distance.
@@ -106,41 +132,42 @@ export const riskSiteService = {
         r.has_request && isOpen(resolveCellVerdict(answers.get(cellId(t.version, r.cell_key)) ?? []), r.report_count),
     }));
     const byKey = new Map(rows.map((r) => [r.cell_key, r]));
-    return pickPrompts(candidates, userId, t.version).map((c) => {
+    const picked = tiers ? pickOfTiers(candidates, tiers) : pickPrompts(candidates, userId, t.version);
+    return picked.map((c) => {
       const r = byKey.get(c.cellKey)!;
-      return { cellKey: c.cellKey, version: t.version, latitude: r.center_lat, longitude: r.center_lng, distanceM: Math.round(c.distanceM) };
+      return { cellKey: c.cellKey, version: t.version, latitude: r.center_lat, longitude: r.center_lng, distanceM: Math.round(c.distanceM), ...(tiers && { tier: c.tier }) };
     });
   },
 
-  /**
-   * The High cells of an area in run `t`, counted once each by what is known about them. `openKeys`
-   * are the ones still left to verify; a report without a verdict counts as with trash.
-   */
+  /** The High cells of an area in run `t`, counted once each by status. `openKeys` are the unanswered ones. */
   async areaSpots(areaId: number, t: RiskThresholds, db: Db = prisma) {
-    const cells = await db.riskCell.findMany({
-      where: { version: t.version, areaId, risk: { gte: t.high } },
-      select: { cellKey: true, _count: { select: { reports: true } } },
-    });
-    const answers = await answersOf(db, cells.map((c) => ({ version: t.version, cellKey: c.cellKey })));
-    const spots = { openKeys: [] as string[], hasTrash: 0, noTrash: 0, disputed: 0 };
-    for (const c of cells) {
-      const status = resolveCellVerdict(answers.get(cellId(t.version, c.cellKey)) ?? []);
-      if (isOpen(status, c._count.reports)) spots.openKeys.push(c.cellKey);
-      else if (status === "no_trash") spots.noTrash++;
-      else if (status === "disputed") spots.disputed++;
-      else spots.hasTrash++;
-    }
-    return spots;
+    const cells = await areaCells(areaId, t, t.high, db);
+    const count = (status: string) => cells.filter((c) => c.status === status).length;
+    return {
+      openKeys: cells.filter((c) => c.status === "unanswered").map((c) => c.cellKey),
+      hasTrash: count("has_trash"),
+      noTrash: count("no_trash"),
+      disputed: count("disputed"),
+    };
   },
 
-  /** High cells of the active run for the map, with the caller's own answer when signed in. */
-  async highCells(userId: string | null) {
+  /** High and medium cells of an area in the active run, with their status. Admin only. */
+  async areaMap(areaId: number) {
     const t = await activeRiskThresholds();
     if (!t) return { version: null, gridSizeM: null, items: [] };
     const run = await prisma.riskModelRun.findUniqueOrThrow({ where: { version: t.version }, select: { gridSizeM: true } });
+    return { version: t.version, gridSizeM: run.gridSizeM, items: await areaCells(areaId, t, t.medium) };
+  },
+
+  /** Cells of these levels in the active run for the map, with the caller's own answer when signed in. */
+  async mapCells(userId: string | null, tiers: readonly RiskTier[] = ["high"]) {
+    const t = await activeRiskThresholds();
+    if (!t) return { version: null, gridSizeM: null, items: [] };
+    const run = await prisma.riskModelRun.findUniqueOrThrow({ where: { version: t.version }, select: { gridSizeM: true } });
+    const from = tiers.includes("low") ? 0 : tiers.includes("medium") ? t.medium : t.high;
     const cells = await prisma.riskCell.findMany({
-      where: { version: t.version, risk: { gte: t.high } },
-      select: { cellKey: true, centerLat: true, centerLng: true },
+      where: { version: t.version, risk: { gte: from } },
+      select: { cellKey: true, centerLat: true, centerLng: true, risk: true },
     });
     const mine = userId
       ? await prisma.riskSiteVote.findMany({ where: { userId, modelVersion: t.version }, select: { cellKey: true, verdict: true } })
@@ -149,13 +176,15 @@ export const riskSiteService = {
     return {
       version: t.version,
       gridSizeM: run.gridSizeM,
-      items: cells.map((c) => ({
-        cellKey: c.cellKey,
-        latitude: c.centerLat,
-        longitude: c.centerLng,
-        tier: "high" as RiskTier,
-        myVerdict: myVerdict.get(c.cellKey) ?? null,
-      })),
+      items: cells
+        .map((c) => ({
+          cellKey: c.cellKey,
+          latitude: c.centerLat,
+          longitude: c.centerLng,
+          tier: riskTier(c.risk, t),
+          myVerdict: myVerdict.get(c.cellKey) ?? null,
+        }))
+        .filter((c) => tiers.includes(c.tier)),
     };
   },
 
@@ -232,8 +261,13 @@ export const riskSiteService = {
   },
 
   /** Per (run, cell): distinct people who said "trash" / "none", the resulting status and linked reports. */
-  async listForAdmin(input: { page: number; limit: number }) {
+  async listForAdmin(input: { page: number; limit: number; areaId?: number }) {
     const offset = (input.page - 1) * input.limit;
+    // By the place shown, not risk_cells.area_id: answers from before the runs have no cell to join.
+    const inArea =
+      input.areaId === undefined
+        ? Prisma.empty
+        : Prisma.sql`HAVING area_id_at(min(v.latitude), min(v.longitude)) = ${input.areaId}::int`;
     const rows = await prisma.$queryRaw<
       {
         model_version: string | null;
@@ -264,14 +298,16 @@ export const riskSiteService = {
       FROM risk_site_votes v
       LEFT JOIN risk_cells c ON c.version = v.model_version AND c.cell_key = v.cell_key
       GROUP BY v.model_version, v.cell_key
+      ${inArea}
       ORDER BY count(*) DESC, max(v.updated_at) DESC
       LIMIT ${input.limit} OFFSET ${offset}
     `);
     const [{ total }] = await prisma.$queryRaw<{ total: number }[]>(
-      Prisma.sql`SELECT count(*)::int AS total FROM (SELECT 1 FROM risk_site_votes GROUP BY model_version, cell_key) g`,
+      Prisma.sql`SELECT count(*)::int AS total FROM (SELECT 1 FROM risk_site_votes v GROUP BY v.model_version, v.cell_key ${inArea}) g`,
     );
+    const areas = await areaRepository.areasAt(rows);
     return {
-      items: rows.map((r) => ({
+      items: rows.map((r, i) => ({
         version: r.model_version,
         cellKey: r.cell_key,
         address: r.address,
@@ -286,6 +322,7 @@ export const riskSiteService = {
           r.answers.map((a) => ({ verdict: a.verdict, observedAt: new Date(a.observedAt), distanceM: a.distanceM })),
         ),
         lastVotedAt: r.last_voted_at,
+        area: areas[i],
       })),
       total,
       page: input.page,

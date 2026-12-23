@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { AxiosError } from "axios";
 import {
   getHttpCircuit,
   HTTP_CIRCUIT_NOTIFICATION,
@@ -15,6 +15,27 @@ function notificationCircuit() {
 
 function appName(): string {
   return process.env.APP_NAME?.trim() || "DA2";
+}
+
+function postJob(
+  baseURL: string,
+  key: string,
+  kind: string,
+  payload: Record<string, string>,
+  type: "email" | "website",
+  userId: string | undefined,
+  timeout: number,
+) {
+  return axios
+    .create({
+      baseURL: baseURL.replace(/\/$/, ""),
+      timeout,
+      headers: { "x-internal-api-key": key },
+    })
+    .post<SuccessEnvelope<{ jobId?: string; accepted?: boolean }>>(
+      "/api/v1/notifications/jobs",
+      { type, kind, userId, payload: { ...payload, appName: appName() } },
+    );
 }
 
 /**
@@ -38,15 +59,14 @@ async function enqueueJob(
   }
 
   await notificationCircuit().run(async () => {
-    const client = axios.create({
-      baseURL: baseURL.replace(/\/$/, ""),
-      timeout: 10_000,
-      headers: { "x-internal-api-key": key },
-    });
-
-    const { data } = await client.post<SuccessEnvelope<{ jobId: string }>>(
-      "/api/v1/notifications/jobs",
-      { type, kind, userId, payload: { ...payload, appName: appName() } },
+    const { data } = await postJob(
+      baseURL,
+      key,
+      kind,
+      payload,
+      type,
+      userId,
+      10_000,
     );
 
     if (!data?.success) {
@@ -67,21 +87,65 @@ export function enqueueEmailToUser(
   return enqueueJob(kind, payload, "email", userId);
 }
 
-/** The 6-digit code that gates the anonymous application form. */
-export function enqueueApplicationOtpEmail(params: {
+/** `reason` and `status` are safe to log: they never hold the request, which has the code. */
+export type OtpEmailResult =
+  | { outcome: "sent" }
+  | { outcome: "not_sent" | "unknown"; reason: string; status?: number };
+
+/**
+ * The 6-digit code that gates the anonymous application form. notification-service sends it
+ * before answering, so unlike the other kinds the caller learns the outcome. A slow mail
+ * server must not open the breaker the other kinds share, nor an open breaker block codes.
+ */
+export async function enqueueApplicationOtpEmail(params: {
   toEmail: string;
   otp: string;
   expiresInMinutes: number;
   applyUrl: string;
   locale?: string;
-}): Promise<void> {
-  return enqueueJob("ORG_APPLICATION_OTP", {
-    toEmail: params.toEmail,
-    otp: params.otp,
-    expiresInMinutes: String(params.expiresInMinutes),
-    applyUrl: params.applyUrl,
-    locale: params.locale ?? "vi",
-  });
+}): Promise<OtpEmailResult> {
+  const baseURL = process.env.NOTIFICATION_SERVICE_URL?.trim();
+  const key = process.env.INTERNAL_NOTIFICATION_API_KEY?.trim();
+  if (!baseURL || !key) {
+    return {
+      outcome: "not_sent",
+      reason: "NOTIFICATION_SERVICE_URL or INTERNAL_NOTIFICATION_API_KEY not set",
+    };
+  }
+
+  try {
+    const { data, status } = await postJob(
+      baseURL,
+      key,
+      "ORG_APPLICATION_OTP",
+      {
+        toEmail: params.toEmail,
+        otp: params.otp,
+        expiresInMinutes: String(params.expiresInMinutes),
+        applyUrl: params.applyUrl,
+        locale: params.locale ?? "vi",
+      },
+      "email",
+      undefined,
+      30_000,
+    );
+    // An older notification-service only queues this kind and answers 202 `accepted: true`.
+    return status === 200 && data?.data?.accepted === true
+      ? { outcome: "sent" }
+      : { outcome: "unknown", reason: "send not confirmed", status };
+  } catch (error) {
+    const { message, code, response } = error as AxiosError<{ code?: string }>;
+    const status = response?.status;
+    const notSent =
+      code === "ECONNREFUSED" ||
+      (status !== undefined && status < 500) ||
+      (status === 503 && response?.data?.code === "SERVICE_UNAVAILABLE");
+    return {
+      outcome: notSent ? "not_sent" : "unknown",
+      reason: message || code || "unknown error",
+      status,
+    };
+  }
 }
 
 /**

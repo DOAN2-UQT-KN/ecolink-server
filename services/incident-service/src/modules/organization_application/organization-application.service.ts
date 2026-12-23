@@ -36,6 +36,7 @@ import {
   SaveApplicationBody,
   SubmitApplicationBody,
 } from "./organization-application.dto";
+import { resolveOperatingAreas } from "../area/operating-areas";
 import { organizationApplicationRepository } from "./organization-application.repository";
 import { organizationApplicationOtpService } from "./organization-application-otp.service";
 import {
@@ -106,6 +107,7 @@ const TRACKED_FIELDS = [
   "profile.backgroundUrl",
   "profile.contactEmail",
   "profile.location",
+  "profile.operatingAreas",
   "channels",
   "legalRepresentative",
   "owners",
@@ -333,10 +335,11 @@ export class OrganizationApplicationService {
       data.orgType = body.orgType || null;
     }
     if (body.profile) {
-      const profile = this.sanitizeProfile({
-        ...((application.profile ?? {}) as Partial<ApplicationProfileInput>),
-        ...body.profile,
-      });
+      const stored = (application.profile ?? {}) as Partial<ApplicationProfileInput>;
+      const { areaIds, operatingAreas: _clientSent, ...input } = body.profile;
+      const profile = this.sanitizeProfile({ ...stored, ...input });
+      profile.operatingAreas =
+        areaIds === undefined ? stored.operatingAreas : await resolveOperatingAreas(areaIds);
       data.profile = profile as unknown as Prisma.InputJsonValue;
       data.contactEmail = profile.contactEmail ?? application.submitterEmail;
     }
@@ -1051,6 +1054,9 @@ export class OrganizationApplicationService {
       "profile.backgroundUrl": profile.backgroundUrl,
       "profile.contactEmail": profile.contactEmail,
       "profile.location": [profile.latitude, profile.longitude],
+      "profile.operatingAreas": (profile.operatingAreas ?? [])
+        .map((area) => area.id)
+        .sort((a, b) => a - b),
       channels: application.channels,
       legalRepresentative: [
         application.legalRepIdType,
@@ -1105,6 +1111,9 @@ export class OrganizationApplicationService {
       throw new HttpError(
         HTTP_STATUS.INVALID_INPUT.withMessage("profile.logo_url is required"),
       );
+    }
+    if (!profile.operatingAreas?.length) {
+      throw new HttpError(HTTP_STATUS.OPERATING_AREA_REQUIRED);
     }
     return {
       ...clean,

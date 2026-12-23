@@ -30,7 +30,7 @@ export function inSample(userId: string, version: string, cellKey: string, share
 /**
  * Cells to ask a user about, from the unanswered cells around them: requested cells first, then high
  * cells, nearest first; one slot is kept for a sampled medium/low cell when there is one, and sampled
- * cells fill what high cells leave. The card looks the same for every tier.
+ * cells fill what high cells leave. The feed card looks the same for every tier.
  */
 export function pickPrompts(
   candidates: readonly PromptCandidate[],
@@ -49,4 +49,16 @@ export function pickPrompts(
   const primary = [...requested, ...high].slice(0, limit - reserved);
   const picked = [...primary, ...sampled.slice(0, limit - primary.length)];
   return picked.sort((a, b) => Number(b.requested) - Number(a.requested) || byDistance(a, b));
+}
+
+/** Cells of the levels a user filtered on: requested cells first, then nearest first, without sampling. */
+export function pickOfTiers(
+  candidates: readonly PromptCandidate[],
+  tiers: readonly RiskTier[],
+  limit = PROMPT_LIMIT,
+): PromptCandidate[] {
+  return candidates
+    .filter((c) => tiers.includes(c.tier))
+    .sort((a, b) => Number(b.requested) - Number(a.requested) || a.distanceM - b.distanceM)
+    .slice(0, limit);
 }

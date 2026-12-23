@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { body, param, query, validationResult } from "express-validator";
 import {
   HTTP_STATUS,
+  HttpError,
   sendError,
   sendHttpErrorResponse,
   sendSuccess,
@@ -60,6 +61,10 @@ export class OrganizationApplicationController {
           expiresAt: expiresAt.toISOString(),
         });
       } catch (error) {
+        // Read by the per-address limiter: a mail that may have gone out is not refunded.
+        res.locals.emailMaybeSent =
+          HttpError.isHttpError(error) &&
+          error.statusResponse.code === HTTP_STATUS.EMAIL_SEND_UNCONFIRMED.code;
         if (sendHttpErrorResponse(res, error)) return;
         throw error;
       }
@@ -170,6 +175,8 @@ export class OrganizationApplicationController {
     param("id").isUUID("loose"),
     body("orgType").optional({ values: "null" }).trim().isLength({ max: 32 }),
     body("profile").optional().isObject(),
+    body("profile.areaIds").optional().isArray({ max: 168 }),
+    body("profile.areaIds.*").isInt({ min: 1, max: 2147483647 }).toInt(),
     body("channels").optional().isArray({ max: 10 }),
     body("legalRepresentative").optional().isObject(),
     body("owners").optional().isArray({ max: 5 }),

@@ -66,6 +66,7 @@ interface ApplicationProfileShape {
   latitude?: number | null;
   longitude?: number | null;
   description?: string | null;
+  operatingAreas?: { id: number; name: string }[];
 }
 
 interface ApplicationChannelShape {
@@ -400,6 +401,9 @@ export class OrganizationApplicationAdminService {
         ),
       );
     }
+    if (!profile.operatingAreas?.length) {
+      throw new HttpError(HTTP_STATUS.APPLICATION_AREA_MISSING);
+    }
 
     const withOwners = await organizationApplicationRepository.findByIdWithOwners(
       application.id,
@@ -463,6 +467,11 @@ export class OrganizationApplicationAdminService {
         throw new HttpError(HTTP_STATUS.OWNERS_NOT_ALL_CONFIRMED);
       }
 
+      const areas = this.profileOf(fresh).operatingAreas ?? [];
+      if (areas.length === 0) {
+        throw new HttpError(HTTP_STATUS.APPLICATION_AREA_MISSING);
+      }
+
       const contactEmail = fresh.contactEmail ?? fresh.submitterEmail;
       const organization = await tx.organization.create({
         data: {
@@ -498,6 +507,9 @@ export class OrganizationApplicationAdminService {
           applicationId: fresh.id,
           createdBy: adminUserId,
           updatedBy: adminUserId,
+          operatingAreas: {
+            createMany: { data: areas.map((area) => ({ areaId: area.id })) },
+          },
         },
       });
 

@@ -21,6 +21,7 @@ import gridCellAdminRoutes from "./modules/grid_cell/grid-cell-admin.routes";
 import riskSiteRoutes, { adminRiskSiteRouter } from "./modules/risk_site/risk-site.routes";
 import feedRoutes from "./modules/feed/feed.routes";
 import areaRoutes from "./modules/area/area.routes";
+import publicAreaRoutes from "./modules/area/public-area.routes";
 import { errorHandler } from "./middleware/error.middleware";
 import {
   camelCaseRequestBody,
@@ -44,6 +45,7 @@ const swaggerRouteFiles = routeModulesFrom(__dirname, [
   "modules/grid_cell/grid-cell-admin.routes",
   "modules/risk_site/risk-site.routes",
   "modules/area/area.routes",
+  "modules/area/public-area.routes",
 ]);
 
 // Middleware
@@ -100,10 +102,18 @@ app.use("/api/v1/risk-sites", riskSiteRoutes);
 app.use("/api/v1/feed", feedRoutes);
 app.use("/api/v1/admin/risk-sites", adminRiskSiteRouter);
 app.use("/api/v1/admin/areas", areaRoutes);
+app.use("/api/v1/areas", publicAreaRoutes);
 app.use("/internal/v1", internalRoutes);
 
 // Error handling
 app.use(errorHandler);
+
+// Express 4 does not catch rejected async handlers, and Node exits on them: a short database outage stopped the service.
+// shortcut: the failed request gets no answer, move to Express 5 (or wrap the handlers) to send a 500.
+process.on("unhandledRejection", (reason) => {
+  // Not the whole object: an axios error carries the internal API key and the request body.
+  console.error("Unhandled rejection:", reason instanceof Error ? reason.stack : "unknown error");
+});
 
 // Bind all interfaces so Kubernetes http probes (pod IPv4) reach the server.
 app.listen(PORT, "0.0.0.0", () => {
