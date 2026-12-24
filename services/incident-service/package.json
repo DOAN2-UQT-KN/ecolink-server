@@ -23,7 +23,8 @@
     "prisma:studio": "prisma studio",
     "prisma:seed": "prisma db seed",
     "osm:import": "bash scripts/osm/import.sh",
-    "risk-cells:import": "ts-node scripts/risk-cells/import.ts"
+    "risk-cells:import": "ts-node scripts/risk-cells/import.ts",
+    "training-data:import": "ts-node scripts/training-data/import.ts"
   },
   "prisma": {
     "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts"

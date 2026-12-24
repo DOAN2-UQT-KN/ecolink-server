@@ -18,6 +18,7 @@ import organizationApplicationRoutes from "./modules/organization_application/or
 import organizationApplicationAdminRoutes from "./modules/organization_application/organization-application-admin.routes";
 import adminMediaRoutes from "./modules/admin_media/admin-media.routes";
 import gridCellAdminRoutes from "./modules/grid_cell/grid-cell-admin.routes";
+import trainingDataAdminRoutes from "./modules/training_data/training-data-admin.routes";
 import riskSiteRoutes, { adminRiskSiteRouter } from "./modules/risk_site/risk-site.routes";
 import recontaminationRoutes from "./modules/recontamination/recontamination.routes";
 import feedRoutes from "./modules/feed/feed.routes";
@@ -42,6 +43,7 @@ const swaggerRouteFiles = routeModulesFrom(__dirname, [
   "modules/organization_application/organization-application-admin.routes",
   "modules/admin_media/admin-media.routes",
   "modules/grid_cell/grid-cell-admin.routes",
+  "modules/training_data/training-data-admin.routes",
   "modules/risk_site/risk-site.routes",
   "modules/recontamination/recontamination.routes",
 ]);
@@ -97,6 +99,7 @@ app.use(
 );
 app.use("/api/v1/admin/media", adminMediaRoutes);
 app.use("/api/v1/admin/grid-cells", gridCellAdminRoutes);
+app.use("/api/v1/admin/training-data", trainingDataAdminRoutes);
 app.use("/api/v1/risk-sites", riskSiteRoutes);
 app.use("/api/v1/feed", feedRoutes);
 app.use("/api/v1/admin/risk-sites", adminRiskSiteRouter);
