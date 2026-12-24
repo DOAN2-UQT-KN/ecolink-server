@@ -295,6 +295,21 @@ app.use(
 );
 
 app.use(
+  "/api/v1/admin/training-runs",
+  gatewayProxy(INCIDENT_SERVICE_URL, {
+    proxyReqPathResolver: (req) => `/api/v1/admin/training-runs${req.url}`,
+  }),
+);
+
+// Called by the GitHub Actions training job, authenticated by its own key.
+app.use(
+  "/api/v1/training-runs",
+  gatewayProxy(INCIDENT_SERVICE_URL, {
+    proxyReqPathResolver: (req) => `/api/v1/training-runs${req.url}`,
+  }),
+);
+
+app.use(
   "/api/v1/admin/media",
   gatewayProxy(INCIDENT_SERVICE_URL, {
     proxyReqPathResolver: (req) => `/api/v1/admin/media${req.url}`,
