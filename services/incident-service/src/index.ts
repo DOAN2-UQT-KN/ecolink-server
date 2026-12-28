@@ -19,6 +19,7 @@ import organizationApplicationAdminRoutes from "./modules/organization_applicati
 import adminMediaRoutes from "./modules/admin_media/admin-media.routes";
 import gridCellAdminRoutes from "./modules/grid_cell/grid-cell-admin.routes";
 import trainingDataAdminRoutes from "./modules/training_data/training-data-admin.routes";
+import { adminTrainingRunRouter, trainingJobRouter } from "./modules/training_run/training-run.routes";
 import riskSiteRoutes, { adminRiskSiteRouter } from "./modules/risk_site/risk-site.routes";
 import recontaminationRoutes from "./modules/recontamination/recontamination.routes";
 import feedRoutes from "./modules/feed/feed.routes";
@@ -44,6 +45,7 @@ const swaggerRouteFiles = routeModulesFrom(__dirname, [
   "modules/admin_media/admin-media.routes",
   "modules/grid_cell/grid-cell-admin.routes",
   "modules/training_data/training-data-admin.routes",
+  "modules/training_run/training-run.routes",
   "modules/risk_site/risk-site.routes",
   "modules/recontamination/recontamination.routes",
 ]);
@@ -72,6 +74,8 @@ app.use(
     credentials: true,
   }),
 );
+// A training result carries the new score of every map cell (~400 KB); the default limit is 100 KB.
+app.use("/api/v1/training-runs", express.json({ limit: "1mb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -100,6 +104,8 @@ app.use(
 app.use("/api/v1/admin/media", adminMediaRoutes);
 app.use("/api/v1/admin/grid-cells", gridCellAdminRoutes);
 app.use("/api/v1/admin/training-data", trainingDataAdminRoutes);
+app.use("/api/v1/admin/training-runs", adminTrainingRunRouter);
+app.use("/api/v1/training-runs", trainingJobRouter);
 app.use("/api/v1/risk-sites", riskSiteRoutes);
 app.use("/api/v1/feed", feedRoutes);
 app.use("/api/v1/admin/risk-sites", adminRiskSiteRouter);

@@ -1975,6 +1975,9 @@ model RiskModelRun {
   cells RiskCell[]
   votes RiskSiteVote[]
 
+  trainedBy  TrainingRun?  @relation("TrainingRunModel")
+  rescoredBy TrainingRun[] @relation("TrainingRunSource")
+
   @@map("risk_model_runs")
 }
 
@@ -2074,6 +2077,7 @@ model TrainingDataset {
 
   points  TrainingPoint[]
   results TrainingResult[]
+  runs    TrainingRun[]
 
   @@map("training_datasets")
 }
@@ -2134,4 +2138,32 @@ model TrainingResult {
 
   @@id([version, background, model, seed])
   @@map("training_results")
+}
+
+/// One press of the admin "Train" button; the work itself runs on GitHub Actions (services/risk-training).
+model TrainingRun {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  datasetVersion String    @map("dataset_version") @db.VarChar(40)
+  /// The risk run whose cells are scored again; null when no run was active.
+  sourceVersion  String?   @map("source_version") @db.VarChar(40)
+  /// queued | running | succeeded | failed; at most one run is queued or running (partial unique index)
+  status         String    @default("queued") @db.VarChar(10)
+  requestedBy    String    @map("requested_by") @db.Uuid
+  bestModel      String?   @map("best_model") @db.VarChar(30)
+  params         String?
+  /// [{ model, aucVal, aucTest }], means over the splits
+  metrics        Json?
+  /// The new scores, inactive until an admin chooses them.
+  modelVersion   String?   @unique @map("model_version") @db.VarChar(40)
+  error          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  startedAt      DateTime? @map("started_at")
+  finishedAt     DateTime? @map("finished_at")
+
+  dataset TrainingDataset @relation(fields: [datasetVersion], references: [version], onDelete: Cascade)
+  source  RiskModelRun?   @relation("TrainingRunSource", fields: [sourceVersion], references: [version], onDelete: SetNull)
+  model   RiskModelRun?   @relation("TrainingRunModel", fields: [modelVersion], references: [version], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)])
+  @@map("training_runs")
 }
