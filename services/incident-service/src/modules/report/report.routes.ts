@@ -1,9 +1,18 @@
 import { Router } from "express";
+import { HTTP_STATUS, sendError } from "../../constants/http-status";
 import { reportController } from "./report.controller";
 import { authenticate } from "../../middleware/auth.middleware";
 import { verificationController } from "../verification/verification.controller";
 
 const router = Router();
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Prisma throws on a malformed id, which would answer 500 instead of "not found".
+router.param("id", (_req, res, next, id: string) => {
+  if (!UUID_RE.test(id)) return sendError(res, HTTP_STATUS.REPORT_NOT_FOUND);
+  next();
+});
 
 /**
  * @route   POST /api/v1/reports

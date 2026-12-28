@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     auto_create_db_tables: bool = True
     cors_origin: str = "*"
     incident_api_base_url: str = "http://localhost:3001"
+    reward_api_base_url: str = "http://localhost:3002"
 
     # SQS (REPORT_SUBMITTED → verification pipeline worker)
     sqs_ai_analysis_queue_url: str = ""

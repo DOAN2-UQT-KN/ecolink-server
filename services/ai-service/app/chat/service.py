@@ -129,8 +129,11 @@ async def stream_chat_turn(
 
     rows = sorted(conv.messages, key=lambda m: m.created_at)
     now = datetime.now(timezone(timedelta(hours=7)))
+    # Dates are spelled out because the model gets them wrong around New Year.
+    saturday = now + timedelta(days=5 - now.weekday())
     system_text = (
-        f"{system_prompt_for_agent(agent_id)}\n\nToday is {now:%A %Y-%m-%d} in Vietnam."
+        f"{system_prompt_for_agent(agent_id)}\n\nToday is {now:%A %Y-%m-%d} in Vietnam. "
+        f"This weekend is {saturday:%Y-%m-%d} and {saturday + timedelta(days=1):%Y-%m-%d}."
     )
     api_messages = await build_openai_messages_from_rows(
         system_text, rows, repo.session, user_id
