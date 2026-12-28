@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_base_url: Optional[str] = None
     openai_chat_model: str = "gpt-4o-mini"
+    # Fernet key that encrypts the provider API keys saved from the admin page.
+    # Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    ai_settings_encryption_key: str = ""
     auto_create_db_tables: bool = True
     cors_origin: str = "*"
     incident_api_base_url: str = "http://localhost:3001"

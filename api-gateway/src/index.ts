@@ -418,6 +418,13 @@ app.use(
   }),
 );
 
+app.use(
+  "/api/v1/admin/ai-settings",
+  gatewayProxy(AI_SERVICE_URL, {
+    proxyReqPathResolver: (req) => `/api/v1/admin/ai-settings${req.url}`,
+  }),
+);
+
 // Translation shortcut route -> ai-service translation assistant
 app.use(
   "/api/v1/translate",

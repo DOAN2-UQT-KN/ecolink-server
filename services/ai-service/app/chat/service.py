@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any, Optional
 
-from openai.types.chat import ChatCompletionMessageParam
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.prompts import system_prompt_for_agent
@@ -16,12 +16,14 @@ from app.chat.user_message_media import (
     parse_user_message_media_ids,
 )
 from app.chat.sse import format_sse
-from app.chat.thinking_strip import ThinkingStreamFilter, strip_thinking
-from app.config import settings
 from app.db.models import ChatMessage, ChatMessageRole
-from app.llm.openai_chat import build_client
+from app.llm.gateway import AssistantTurn, complete, error_code, stream_turn
+from app.llm.provider import LlmNotConfigured
+from app.llm.settings_store import get_active_llm
 from app.repositories.chat import ChatRepository
 from app.tools.registry import find_tool, openai_tools_for_agent
+
+logger = logging.getLogger("ai-service.chat")
 
 
 async def build_openai_messages_from_rows(
@@ -29,8 +31,8 @@ async def build_openai_messages_from_rows(
     rows: list[ChatMessage],
     session: AsyncSession,
     user_id: uuid.UUID,
-) -> list[ChatCompletionMessageParam]:
-    out: list[ChatCompletionMessageParam] = [
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = [
         {"role": "system", "content": system_text},
     ]
     for m in rows:
@@ -104,14 +106,14 @@ async def stream_chat_turn(
         yield format_sse("error", {"message": "Conversation not found"})
         return
 
-    if not settings.openai_api_key:
-        yield format_sse("error", {"message": "OPENAI_API_KEY is not configured"})
+    try:
+        cfg = await get_active_llm()
+    except LlmNotConfigured as e:
+        yield format_sse("error", {"message": str(e)})
         return
 
     agent_id = conv.agent_id
     tools = openai_tools_for_agent(agent_id)
-    client = build_client()
-    model = settings.openai_chat_model
 
     append = format_append_text_for_media_ids(media_ids) or None
     await repo.add_user_message(conv.id, user_text.strip(), append)
@@ -131,89 +133,30 @@ async def stream_chat_turn(
 
     max_rounds = 8
     for _ in range(max_rounds):
-        tool_calls_acc: dict[int, dict[str, Any]] = {}
-        content_buf: list[str] = []
-        think_filter = ThinkingStreamFilter()
-        finish_reason: Optional[str] = None
-
-        kwargs: dict[str, Any] = {
-            "model": model,
-            "messages": api_messages,
-            "stream": True,
-        }
-        if tools:
-            kwargs["tools"] = tools
-
-        stream = await client.chat.completions.create(**kwargs)
-
-        async for chunk in stream:
-            ch = chunk.choices[0]
-            if ch.finish_reason:
-                finish_reason = ch.finish_reason
-            delta = ch.delta
-            if delta and delta.content:
-                piece = delta.content
-                content_buf.append(piece)
-                filtered = think_filter.feed(piece)
-                if filtered:
-                    yield format_sse("token", {"text": filtered})
-            if delta and delta.tool_calls:
-                for tc in delta.tool_calls:
-                    idx = tc.index
-                    slot = tool_calls_acc.setdefault(
-                        idx,
-                        {
-                            "id": "",
-                            "type": "function",
-                            "function": {"name": "", "arguments": ""},
-                        },
-                    )
-                    if tc.id:
-                        slot["id"] = tc.id
-                    if tc.function:
-                        if tc.function.name:
-                            slot["function"]["name"] = tc.function.name
-                        if tc.function.arguments:
-                            slot["function"]["arguments"] += tc.function.arguments
-
-        tail_text = think_filter.flush()
-        if tail_text:
-            yield format_sse("token", {"text": tail_text})
-
-        raw_assistant = "".join(content_buf)
-        assistant_content = strip_thinking(raw_assistant) or None
-        ordered_calls = [
-            tool_calls_acc[i]
-            for i in sorted(tool_calls_acc.keys())
-            if tool_calls_acc[i].get("id")
-        ]
-
-        if finish_reason == "tool_calls" and ordered_calls:
-            tool_calls_json: list[dict[str, Any]] = []
-            for c in ordered_calls:
-                tool_calls_json.append(
-                    {
-                        "id": c["id"],
-                        "type": "function",
-                        "function": {
-                            "name": c["function"]["name"],
-                            "arguments": c["function"]["arguments"],
-                        },
-                    }
-                )
-            await repo.add_assistant_with_tool_calls(
-                conv.id, assistant_content, tool_calls_json
+        turn: Optional[AssistantTurn] = None
+        try:
+            async for item in stream_turn(cfg, api_messages, tools):
+                if isinstance(item, AssistantTurn):
+                    turn = item
+                else:
+                    yield format_sse("token", {"text": item})
+        except Exception as e:  # noqa: BLE001
+            logger.exception("[chat] %s call failed", cfg.provider)
+            yield format_sse(
+                "error",
+                {
+                    "message": "The AI assistant is unavailable right now. Please try again later.",
+                    "code": error_code(e),
+                },
             )
+            return
+        assert turn is not None
 
-            asst_api: dict[str, Any] = {
-                "role": "assistant",
-                "tool_calls": tool_calls_json,
-            }
-            if assistant_content:
-                asst_api["content"] = assistant_content
-            else:
-                asst_api["content"] = None
-            api_messages.append(asst_api)  # type: ignore[arg-type]
+        if turn.tool_calls:
+            await repo.add_assistant_with_tool_calls(
+                conv.id, turn.text, turn.tool_calls
+            )
+            api_messages.append(turn.message)
 
             ctx: dict[str, Any] = {
                 "chat_repo": repo,
@@ -221,7 +164,7 @@ async def stream_chat_turn(
                 "access_token": access_token,
             }
 
-            for call in tool_calls_json:
+            for call in turn.tool_calls:
                 fn = call["function"]
                 name = fn["name"]
                 raw_args = fn.get("arguments") or "{}"
@@ -262,7 +205,7 @@ async def stream_chat_turn(
             await repo.commit()
             continue
 
-        msg_id = await repo.add_assistant_final(conv.id, assistant_content)
+        msg_id = await repo.add_assistant_final(conv.id, turn.text)
         yield format_sse("done", {"message_id": str(msg_id)})
         return
 
@@ -321,30 +264,28 @@ def _extract_json_object(text: str) -> str:
     return s
 
 
+_TRANSLATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "detected_language": {"type": "string", "enum": ["vi", "en"]},
+        "vn": {"type": "string"},
+        "en": {"type": "string"},
+    },
+    "required": ["detected_language", "vn", "en"],
+    "additionalProperties": False,
+}
+
+
 async def translate_text(user_text: str) -> dict[str, str]:
-    if not settings.openai_api_key:
-        raise RuntimeError("OPENAI_API_KEY is not configured")
-
-    client = build_client()
-    model = settings.openai_chat_model
-    system_text = system_prompt_for_agent("translation_assistant")
-
-    resp = await client.chat.completions.create(
-        model=model,
-        response_format={"type": "json_object"},
-        messages=[
-            {"role": "system", "content": system_text},
-            {"role": "user", "content": user_text},
-        ],
+    raw = await complete(
+        system_prompt_for_agent("translation_assistant"),
+        user_text,
+        json_schema=_TRANSLATION_SCHEMA,
     )
-    raw = (resp.choices[0].message.content or "").strip()
 
-    # Some providers (MiniMax, DeepSeek-R1, etc.) emit `<think>…</think>` blocks
-    # before the JSON payload even when `response_format=json_object` is set.
-    # Strip them, then defensively pull the outer JSON object out of whatever
-    # remains (in case there's a trailing comment or stray prose).
-    cleaned = strip_thinking(raw)
-    cleaned = _extract_json_object(cleaned)
+    # MiniMax does not enforce the schema, so pull the outer JSON object out of
+    # whatever came back (there may be a trailing comment or stray prose).
+    cleaned = _extract_json_object(raw)
 
     # Truncated previews for error messages (helps debugging when the LLM
     # ignores the schema or returns a short refusal).
