@@ -29,28 +29,7 @@ router.get('/', roleController.getAllRoles);
  */
 router.get('/permissions', roleController.getAvailablePermissions);
 
-/**
- * @route   GET /api/v1/roles/:id
- * @desc    Get role by ID
- * @access  Private (admin)
- */
-router.get('/:id', roleController.getRoleById);
-
-/**
- * @route   PUT /api/v1/roles/:id
- * @desc    Update role
- * @access  Private (admin)
- */
-router.put('/:id', roleController.updateRole);
-
-/**
- * @route   DELETE /api/v1/roles/:id
- * @desc    Soft delete role
- * @access  Private (admin)
- */
-router.delete('/:id', roleController.deleteRole);
-
-// ── PermissionSet routes ───────────────────────────────────
+// ── PermissionSet routes (before /:id, which would match them) ───────────────────────────────────
 
 /**
  * @route   POST /api/v1/roles/permission-sets
@@ -86,5 +65,28 @@ router.put('/permission-sets/:id', roleController.updatePermissionSet);
  * @access  Private (admin)
  */
 router.delete('/permission-sets/:id', roleController.deletePermissionSet);
+
+// ── Role by id ─────────────────────────────────────────────
+
+/**
+ * @route   GET /api/v1/roles/:id
+ * @desc    Get role by ID
+ * @access  Private (admin)
+ */
+router.get('/:id', roleController.getRoleById);
+
+/**
+ * @route   PUT /api/v1/roles/:id
+ * @desc    Update role
+ * @access  Private (admin)
+ */
+router.put('/:id', roleController.updateRole);
+
+/**
+ * @route   DELETE /api/v1/roles/:id
+ * @desc    Soft delete role
+ * @access  Private (admin)
+ */
+router.delete('/:id', roleController.deleteRole);
 
 export default router;
