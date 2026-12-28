@@ -137,7 +137,7 @@ async def _create_campaign(args: dict[str, Any], ctx: ToolContext) -> str:
     if "error" in body:
         return saved
     campaign_id = body["data"]["campaign"]["id"]
-    result = {"campaign_id": campaign_id, "url": f"/campaigns/{campaign_id}"}
+    result = {"campaign_id": campaign_id, "link": f"[Xem chiến dịch](/campaigns/{campaign_id})"}
 
     submitted = json.loads(
         await incident_request_json("POST", f"/api/v1/campaigns/{campaign_id}/submit", ctx)
@@ -152,7 +152,7 @@ async def _create_campaign(args: dict[str, Any], ctx: ToolContext) -> str:
             },
             ensure_ascii=False,
         )
-    return json.dumps({**result, "status": "sent for admin review"})
+    return json.dumps({**result, "status": "sent for admin review"}, ensure_ascii=False)
 
 
 list_my_organizations_tool = RegisteredTool(

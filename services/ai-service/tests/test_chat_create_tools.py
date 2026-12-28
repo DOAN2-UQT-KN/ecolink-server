@@ -85,7 +85,7 @@ def test_campaign_is_created_and_sent_for_review(monkeypatch: pytest.MonkeyPatch
 
     assert result == {
         "campaign_id": "c1",
-        "url": "/campaigns/c1",
+        "link": "[Xem chiến dịch](/campaigns/c1)",
         "status": "sent for admin review",
     }
     body = api.calls[1][2]
