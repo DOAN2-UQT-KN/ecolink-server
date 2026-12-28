@@ -9,9 +9,9 @@ type TranslationResult = {
  * `INTERNAL_AI_API_KEY` so background workers can translate without needing a
  * per-user JWT.
  *
- * On any failure (missing config, non-2xx, network) the function falls back
- * to returning the source text in both languages so callers (e.g. the
- * translation worker) can still write something to the row.
+ * Throws on any failure (missing config, non-2xx, network, blank result) so the
+ * queue worker retries the job and marks it failed instead of saving the source
+ * text as a translation.
  */
 export async function translateText(
   text: string,
@@ -25,35 +25,27 @@ export async function translateText(
   );
   const apiKey = (process.env.INTERNAL_AI_API_KEY ?? "").trim();
   if (!apiKey) {
-    console.warn(
-      "[incident-service] INTERNAL_AI_API_KEY is not set; skipping translation",
-    );
-    return { vi: trimmed, en: trimmed };
+    throw new Error("translateText: INTERNAL_AI_API_KEY is not set");
   }
 
-  try {
-    const res = await fetch(`${base}/internal/v1/translate`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-internal-api-key": apiKey,
-      },
-      body: JSON.stringify({ content: trimmed }),
-    });
-    if (!res.ok) {
-      // Read body for diagnostics (FastAPI returns {"detail": "..."} on errors).
-      const bodyText = await res.text().catch(() => "");
-      console.warn(
-        `[incident-service] translateText HTTP ${res.status} from ai-service: ${bodyText.slice(0, 500)}`,
-      );
-      return { vi: trimmed, en: trimmed };
-    }
-    const data = (await res.json()) as TranslationResult;
-    return { vi: data.vn ?? "", en: data.en ?? "" };
-  } catch (err) {
-    console.warn(
-      `[incident-service] translateText network/parse error: ${err instanceof Error ? err.message : String(err)}`,
+  const res = await fetch(`${base}/internal/v1/translate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-internal-api-key": apiKey,
+    },
+    body: JSON.stringify({ content: trimmed }),
+  });
+  if (!res.ok) {
+    // Read body for diagnostics (FastAPI returns {"detail": "..."} on errors).
+    const bodyText = await res.text().catch(() => "");
+    throw new Error(
+      `translateText HTTP ${res.status} from ai-service: ${bodyText.slice(0, 500)}`,
     );
-    return { vi: trimmed, en: trimmed };
   }
+  const data = (await res.json()) as TranslationResult;
+  if (!data.vn?.trim() || !data.en?.trim()) {
+    throw new Error("translateText: ai-service returned a blank translation");
+  }
+  return { vi: data.vn, en: data.en };
 }
