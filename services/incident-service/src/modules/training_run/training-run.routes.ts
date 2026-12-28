@@ -14,7 +14,7 @@ adminTrainingRunRouter.get("/", trainingRunController.list);
 
 /**
  * @route   POST /api/v1/admin/training-runs
- * @desc    Train on the active dataset (GitHub Actions). 409 while another run is in progress.
+ * @desc    Train on the active dataset (AWS Fargate). 409 while another run is in progress.
  * @access  Private (admin)
  */
 adminTrainingRunRouter.post("/", trainingRunController.start);
@@ -27,25 +27,24 @@ adminTrainingRunRouter.post("/", trainingRunController.start);
 adminTrainingRunRouter.post("/:id/activate", trainingRunController.activate);
 
 export const trainingJobRouter = Router();
-trainingJobRouter.use(requireTrainingKey);
 
 /**
  * @route   GET /api/v1/training-runs/:id/data
  * @desc    Samples to learn from and cells to score; marks the run as running.
  * @access  Training job (x-training-api-key)
  */
-trainingJobRouter.get("/:id/data", trainingRunController.getData);
+trainingJobRouter.get("/:id/data", requireTrainingKey, trainingRunController.getData);
 
 /**
  * @route   POST /api/v1/training-runs/:id/result
  * @desc    Model scores and the new risk of every cell.
  * @access  Training job (x-training-api-key)
  */
-trainingJobRouter.post("/:id/result", trainingRunController.complete);
+trainingJobRouter.post("/:id/result", requireTrainingKey, trainingRunController.complete);
 
 /**
  * @route   POST /api/v1/training-runs/:id/failure
  * @desc    Marks the run as failed.
  * @access  Training job (x-training-api-key)
  */
-trainingJobRouter.post("/:id/failure", trainingRunController.fail);
+trainingJobRouter.post("/:id/failure", requireTrainingKey, trainingRunController.fail);

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextFunction, Request, Response } from "express";
 import { body, param, validationResult } from "express-validator";
 import { HTTP_STATUS, sendError, sendHttpErrorResponse, sendSuccess } from "../../constants/http-status";
+import { trainingJobKey } from "./fargate.client";
 import { trainingRunService } from "./training-run.service";
 
 const runId = param("id").isUUID();
@@ -16,9 +17,9 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
   next();
 }
 
-/** The GitHub Actions job signs its calls with a key of its own, not with a user or internal service key. */
+/** The training job signs its calls with the key of its own run, not with a user or internal service key. */
 export function requireTrainingKey(req: Request, res: Response, next: NextFunction): void {
-  const expected = Buffer.from(process.env.TRAINING_API_KEY?.trim() ?? "");
+  const expected = Buffer.from(trainingJobKey(req.params.id));
   const provided = Buffer.from(req.header("x-training-api-key") ?? "");
   if (expected.length === 0 || expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
     return sendError(res, HTTP_STATUS.UNAUTHORIZED.withMessage("Invalid training API key"));

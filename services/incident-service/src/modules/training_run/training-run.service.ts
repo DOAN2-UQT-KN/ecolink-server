@@ -1,7 +1,7 @@
 import { Prisma, type TrainingRun } from "@prisma/client";
 import prisma from "../../config/prisma.client";
 import { HttpError, HTTP_STATUS } from "../../constants/http-status";
-import { dispatchTraining, isTrainingConfigured } from "./github-actions.client";
+import { dispatchTraining, isTrainingConfigured } from "./fargate.client";
 
 /** The job stops itself after 20 minutes; a run still open after this never got an answer. */
 const STALE_MS = 30 * 60_000;

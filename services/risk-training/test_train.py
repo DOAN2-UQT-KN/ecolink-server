@@ -1,7 +1,7 @@
 import json
 import os
-import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
@@ -69,7 +69,7 @@ class CompareTest(unittest.TestCase):
 
 
 class EndToEndTest(unittest.TestCase):
-    def run_main(self, data):
+    def run_main(self, data, families=small_families):
         posts, keys = {}, set()
 
         class Handler(BaseHTTPRequestHandler):
@@ -94,17 +94,15 @@ class EndToEndTest(unittest.TestCase):
 
         server = HTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        with tempfile.NamedTemporaryFile("r") as output:
-            env = {"API_URL": f"http://127.0.0.1:{server.server_port}", "RUN_ID": "run-1",
-                   "TRAINING_API_KEY": "test-key\n", "GITHUB_OUTPUT": output.name}
-            try:
-                with mock.patch.dict(os.environ, env), mock.patch.object(train, "families", small_families):
-                    code = train.main()
-            finally:
-                server.shutdown()
-                server.server_close()
-            self.assertEqual(keys, {"test-key"})
-            return code, posts, output.read()
+        env = {"API_URL": f"http://127.0.0.1:{server.server_port}", "RUN_ID": "run-1", "TRAINING_API_KEY": "test-key\n"}
+        try:
+            with mock.patch.dict(os.environ, env), mock.patch.object(train, "families", families):
+                code = train.main()
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(keys, {"test-key"})
+        return code, posts
 
     def data(self, labels):
         rng = np.random.default_rng(0)
@@ -115,8 +113,8 @@ class EndToEndTest(unittest.TestCase):
 
     def test_success_posts_result(self):
         data = self.data([0, 1] * 100)
-        code, posts, output = self.run_main(data)
-        self.assertEqual((code, output), (0, ""))
+        code, posts = self.run_main(data)
+        self.assertEqual(code, 0)
         self.assertEqual(list(posts), ["/api/v1/training-runs/run-1/result"])
         result = posts["/api/v1/training-runs/run-1/result"]
         self.assertEqual(set(result), {"best_model", "params", "metrics", "cells"})
@@ -127,15 +125,21 @@ class EndToEndTest(unittest.TestCase):
         self.assertTrue(all(0 <= risk <= 1 for _, risk in result["cells"]))
 
     def test_no_cells(self):
-        code, posts, _ = self.run_main({**self.data([0, 1] * 100), "cells": []})
+        code, posts = self.run_main({**self.data([0, 1] * 100), "cells": []})
         self.assertEqual(code, 0)
         self.assertEqual(posts["/api/v1/training-runs/run-1/result"]["cells"], [])
 
     def test_failure_is_posted(self):
-        code, posts, output = self.run_main(self.data([1] * 50))
-        self.assertEqual((code, output), (1, "reported=true\n"))
+        code, posts = self.run_main(self.data([1] * 50))
+        self.assertEqual(code, 1)
         self.assertEqual(list(posts), ["/api/v1/training-runs/run-1/failure"])
         self.assertIn("both labels", posts["/api/v1/training-runs/run-1/failure"]["error"])
+
+    def test_too_slow_is_posted(self):
+        with mock.patch.object(train, "MAX_SECONDS", 1):
+            code, posts = self.run_main(self.data([0, 1] * 100), families=lambda: time.sleep(10))
+        self.assertEqual(code, 1)
+        self.assertIn("TimeoutError", posts["/api/v1/training-runs/run-1/failure"]["error"])
 
 
 if __name__ == "__main__":
