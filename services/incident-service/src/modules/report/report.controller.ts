@@ -57,6 +57,7 @@ function buildReportSearchQuery(req: Request): ReportSearchQuery {
     severityLevel: req.query.severityLevel
       ? parseInt(req.query.severityLevel as string, 10)
       : undefined,
+    condition: req.query.condition as string,
     latitude: req.query.latitude
       ? parseFloat(req.query.latitude as string)
       : undefined,

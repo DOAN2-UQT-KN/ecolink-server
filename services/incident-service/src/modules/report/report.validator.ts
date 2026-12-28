@@ -1,5 +1,6 @@
 import { body, param, query } from "express-validator";
 import { ModerationReasonCode, ReportCategory, WasteType } from "@prisma/client";
+import { REPORT_CONDITIONS } from "./report.dto";
 
 const REPORT_STATUSES_QUERY_MAX = 25;
 const REPORT_IMAGES_MAX = 10;
@@ -58,6 +59,7 @@ export const reportSearchQueryValidators = [
     }),
   query("wasteType").optional().trim(),
   query("severityLevel").optional().isInt({ min: 1, max: 5 }),
+  query("condition").optional({ values: "falsy" }).isIn(REPORT_CONDITIONS),
   query("latitude").optional().isFloat({ min: -90, max: 90 }),
   query("longitude").optional().isFloat({ min: -180, max: 180 }),
   query("maxDistance").optional().isInt({ min: 1 }),
@@ -128,6 +130,10 @@ export const createReportValidators = [
     .optional()
     .isInt({ min: 1, max: 5 })
     .withMessage("Severity level must be between 1 and 5"),
+  body("condition")
+    .optional({ values: "falsy" })
+    .isIn(REPORT_CONDITIONS)
+    .withMessage("Invalid condition"),
   body("latitude")
     .exists({ values: "null" })
     .withMessage("Latitude is required")
@@ -176,6 +182,10 @@ export const updateReportValidators = [
     .optional()
     .isInt({ min: 1, max: 5 })
     .withMessage("Severity level must be between 1 and 5"),
+  body("condition")
+    .optional({ values: "falsy" })
+    .isIn(REPORT_CONDITIONS)
+    .withMessage("Invalid condition"),
   body("latitude")
     .optional()
     .isFloat({ min: -90, max: 90 })
