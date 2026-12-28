@@ -3,9 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
-from app.chat.thinking_strip import strip_thinking
-from app.config import settings
-from app.llm.openai_chat import build_client
+from app.llm.gateway import complete
 
 SYSTEM_PROMPT = """Bạn viết nội dung đăng Facebook cho một chiến dịch tình nguyện môi trường (EcoLink) vừa hoàn thành.
 Yêu cầu:
@@ -26,12 +24,6 @@ async def generate_campaign_facebook_caption(
     banner_url: Optional[str] = None,
     description: Optional[str] = None,
 ) -> str:
-    if not settings.openai_api_key:
-        raise RuntimeError("OPENAI_API_KEY is not configured")
-
-    client = build_client()
-    model = settings.openai_chat_model
-
     payload: dict[str, Any] = {
         "campaign_title": campaign_title,
         "volunteer_count": volunteer_count,
@@ -41,20 +33,11 @@ async def generate_campaign_facebook_caption(
         "description_excerpt": (description or "")[:4000],
     }
 
-    r = await client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {
-                "role": "user",
-                "content": json.dumps(payload, ensure_ascii=False),
-            },
-        ],
+    content = await complete(
+        SYSTEM_PROMPT,
+        json.dumps(payload, ensure_ascii=False),
         temperature=0.55,
     )
-
-    content = (r.choices[0].message.content or "").strip()
-    content = strip_thinking(content)
     if not content:
         raise RuntimeError("LLM returned empty caption")
     return content

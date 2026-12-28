@@ -182,3 +182,25 @@ class AiWebDetectionUsage(Base):
 
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     calls: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+
+
+class AiProviderKey(Base):
+    """API key of an LLM provider, saved from the admin page (Fernet-encrypted)."""
+
+    __tablename__ = "ai_provider_keys"
+
+    provider: Mapped[str] = mapped_column(String(16), primary_key=True)
+    encrypted_key: Mapped[str] = mapped_column(Text, nullable=False)
+    # NULL when the key is so short that 4 characters would give most of it away.
+    key_last4: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class AiActiveProvider(Base):
+    """The LLM provider in use: one row, id = 1. No row means minimax."""
+
+    __tablename__ = "ai_active_provider"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)

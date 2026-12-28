@@ -43,7 +43,7 @@ async def internal_translate(body: InternalTranslateBody) -> dict:
         return await translate_text(body.content)
     except RuntimeError as e:
         # Most likely path: translate_text raised a known validation failure
-        # (bad JSON, bad detected_language, missing OPENAI_API_KEY, ...).
+        # (bad JSON, bad detected_language, no API key for the active provider, ...).
         logger.warning(
             "[internal/translate] RuntimeError for content=%r: %s",
             body.content[:200],
@@ -51,7 +51,7 @@ async def internal_translate(body: InternalTranslateBody) -> dict:
         )
         raise HTTPException(status_code=500, detail=str(e)) from e
     except Exception as e:
-        # Unexpected (openai client error, network, etc). Log full traceback
+        # Unexpected (provider client error, network, etc). Log full traceback
         # so workers don't silently fall back to source text without us
         # knowing the upstream cause.
         logger.error(

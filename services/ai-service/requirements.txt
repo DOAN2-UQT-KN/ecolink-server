@@ -5,6 +5,8 @@ asyncpg==0.30.0
 pydantic-settings==2.7.0
 python-dotenv==1.0.1
 openai==1.59.7
+anthropic==2.25.0
+cryptography==51.0.1
 PyJWT==2.10.1
 httpx==0.28.1
 ddtrace==4.10.5

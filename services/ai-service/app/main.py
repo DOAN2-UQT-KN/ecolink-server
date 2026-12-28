@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import logging
 
+from app.admin.router import router as admin_router
 from app.chat.router import router as chat_router
 from app.internal.router import router as internal_router
 from app.recommendation.router import router as recommendation_router
@@ -80,5 +81,6 @@ async def health() -> dict[str, str]:
 app.include_router(chat_router, prefix="/api/v1/chat")
 app.include_router(recommendation_router, prefix="/api/v1/recommendations")
 app.include_router(social_router, prefix="/api/v1/social")
+app.include_router(admin_router, prefix="/api/v1/admin/ai-settings")
 # Service-to-service routes (api-gateway does NOT proxy `/internal/...`).
 app.include_router(internal_router, prefix="/internal/v1")
