@@ -130,9 +130,9 @@ async def _create_report(args: dict[str, Any], ctx: ToolContext) -> str:
         try:
             sev = int(args["severity_level"])
         except (TypeError, ValueError):
-            return json.dumps({"error": "severity_level must be an integer between 1 and 2"})
-        if not 1 <= sev <= 2:
-            return json.dumps({"error": "severity_level must be between 1 and 2"})
+            return json.dumps({"error": "severity_level must be an integer between 1 and 5"})
+        if not 1 <= sev <= 5:
+            return json.dumps({"error": "severity_level must be between 1 and 5"})
         payload["severityLevel"] = sev
     if args.get("detail_address") is not None and str(args["detail_address"]).strip():
         payload["detailAddress"] = str(args["detail_address"]).strip()
@@ -153,7 +153,7 @@ create_report_tool = RegisteredTool(
         "(ai_chat_media UUIDs from chat attachments). "
         "Provide a suggested title and description inferred from images/context; "
         "latitude and longitude must be the point the user picked on the map, never a guess. "
-        "Optional: waste_type, severity_level (1–2), detail_address."
+        "Optional: waste_type, severity_level (1–5), detail_address."
     ),
     parameters={
         "type": "object",
@@ -185,8 +185,8 @@ create_report_tool = RegisteredTool(
             "severity_level": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 2,
-                "description": "Severity from 1 (low) to 2 (high)",
+                "maximum": 5,
+                "description": "Severity from 1 (low) to 5 (critical)",
             },
             "image_urls": {
                 "type": "array",
