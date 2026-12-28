@@ -222,6 +222,7 @@ export const toReportResponse = (
   category: entity.category,
   wasteTypes: entity.wasteTypes ?? [],
   severityLevel: entity.severityLevel,
+  condition: entity.condition ?? null,
   latitude: entity.latitude,
   longitude: entity.longitude,
   detailAddress: entity.detailAddress,

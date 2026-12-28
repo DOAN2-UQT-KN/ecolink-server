@@ -22,6 +22,7 @@ function baseReport(overrides: Partial<Report> = {}): Report {
     category: "OTHER",
     wasteTypes: [],
     severityLevel: 1,
+    condition: null,
     latitude: 1,
     longitude: 2,
     gridKey: null,

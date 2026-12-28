@@ -158,6 +158,10 @@ export class ReportRepository {
       where.wasteType = query.wasteType;
     }
 
+    if (query.condition) {
+      where.condition = query.condition;
+    }
+
     // Severity level filter
     if (query.severityLevel !== undefined) {
       where.severityLevel = query.severityLevel;
@@ -243,6 +247,12 @@ export class ReportRepository {
       paramIndex++;
     }
 
+    if (query.condition) {
+      conditions.push(`condition = $${paramIndex}`);
+      params.push(query.condition);
+      paramIndex++;
+    }
+
     if (query.severityLevel !== undefined) {
       conditions.push(`severity_level = $${paramIndex}`);
       params.push(query.severityLevel);
@@ -279,6 +289,7 @@ export class ReportRepository {
                 category::text as category,
                 waste_types::text[] as "wasteTypes",
                 severity_level as "severityLevel",
+                condition,
                 latitude,
                 longitude,
                 detail_address as "detailAddress",

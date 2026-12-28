@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma, resetTables } from "./setup/test-db";
 import { reportService } from "../modules/report/report.service";
+import { reportRepository } from "../modules/report/report.repository";
 import { HttpError } from "../constants/http-status";
 import type { CreateReportRequest } from "../modules/report/report.dto";
 
@@ -66,6 +67,20 @@ describe("[it] report submit gate (P02)", () => {
     await prisma.$executeRaw(Prisma.sql`DELETE FROM service_areas`);
     await seedServiceArea();
     await prisma.$disconnect();
+  });
+
+  it("keeps the condition the reporter chose and filters by it", async () => {
+    const userId = randomUUID();
+    const { report } = await reportService.createReport(userId, body({ condition: "long-standing" }));
+    expect(report.condition).toBe("long-standing");
+
+    for (const search of [
+      (condition: string) => reportRepository.search({ condition }),
+      (condition: string) => reportRepository.searchWithDistance(HCMC.latitude, HCMC.longitude, { maxDistance: 1000, condition }),
+    ]) {
+      expect((await search("long-standing")).reports.map((r) => r.condition)).toEqual(["long-standing"]);
+      expect((await search("reappeared")).reports).toEqual([]);
+    }
   });
 
   it("creates a pending report and exactly one REPORT_SUBMITTED{attempt: 1}", async () => {

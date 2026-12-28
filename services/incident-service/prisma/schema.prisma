@@ -33,6 +33,10 @@ model Report {
   category      ReportCategory @default(OTHER)
   wasteTypes    WasteType[]    @default([]) @map("waste_types")
   severityLevel Int?           @map("severity_level")
+  /**
+   * How the trash got here, as the reporter sees it: newly-appeared, long-standing or reappeared.
+   */
+  condition     String?        @db.VarChar(20)
 
   // PostGIS Geography point stored as raw - we'll use raw queries for spatial operations
   latitude  Float?

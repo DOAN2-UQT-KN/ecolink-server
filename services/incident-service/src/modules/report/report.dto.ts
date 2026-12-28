@@ -9,6 +9,10 @@ export interface MediaCaptureInput {
   longitude?: number;
 }
 
+/** How the trash got here, as the reporter sees it. */
+export const REPORT_CONDITIONS = ["newly-appeared", "long-standing", "reappeared"] as const;
+export type ReportCondition = (typeof REPORT_CONDITIONS)[number];
+
 // Request DTOs
 export interface CreateReportRequest {
   /** Optional: empty gets `defaultReportTitle` (specs/019). */
@@ -23,6 +27,7 @@ export interface CreateReportRequest {
   category?: ReportCategory;
   wasteTypes?: WasteType[];
   severityLevel?: number;
+  condition?: ReportCondition;
   latitude: number;
   longitude: number;
   /** Optional human-readable address for the report location. */
@@ -60,6 +65,7 @@ export interface UpdateReportRequest {
   descriptionEn?: string;
   wasteType?: string;
   severityLevel?: number;
+  condition?: ReportCondition;
   latitude?: number;
   longitude?: number;
   detailAddress?: string;
@@ -113,6 +119,7 @@ export interface ReportSearchQuery {
   statuses?: number[];
   wasteType?: string; // Filter by waste type
   severityLevel?: number; // Filter by severity
+  condition?: string;
   latitude?: number; // User's latitude for distance sorting
   longitude?: number; // User's longitude for distance sorting
   maxDistance?: number; // Maximum distance in meters
@@ -188,6 +195,7 @@ export interface ReportResponse {
   category: ReportCategory;
   wasteTypes: WasteType[];
   severityLevel: number | null;
+  condition: string | null;
   latitude: number | null;
   longitude: number | null;
   detailAddress: string | null;
