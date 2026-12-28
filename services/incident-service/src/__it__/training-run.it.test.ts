@@ -1,13 +1,14 @@
 /**
  * Admin "Train" button on a real Postgres, over HTTP: who may call what, one run at a time, the data
  * handed to the job, its result stored as an inactive map version, and switching the map to it.
- * GitHub itself is stubbed.
+ * AWS itself is stubbed.
  */
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
 import jwt from "jsonwebtoken";
+import { ECSClient } from "@aws-sdk/client-ecs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./setup/test-db";
 import { camelCaseRequestBody, snakeCaseResponseBody } from "../middleware/case-transform.middleware";
@@ -17,8 +18,15 @@ const tag = randomUUID().slice(0, 8);
 const DATASET = `it-ds-${tag}`;
 const MAP = `it-map-${tag}`;
 const KEY = "it-training-key";
-const realFetch = global.fetch;
-let github: jest.Mock;
+const ECS_ENV = {
+  TRAINING_ECS_CLUSTER: "it-cluster",
+  TRAINING_ECS_TASK_DEFINITION: "it-task",
+  TRAINING_ECS_SUBNETS: "subnet-1,subnet-2",
+  TRAINING_ECS_SECURITY_GROUP: "sg-1",
+  TRAINING_API_KEY: KEY,
+};
+const jobKey = (runId: string) => createHmac("sha256", KEY).update(runId).digest("hex");
+let ecs: jest.SpyInstance;
 let server: Server;
 let base: string;
 
@@ -26,7 +34,7 @@ const token = (role: string) =>
   jwt.sign({ userId: randomUUID(), email: "it@example.test", role }, process.env.JWT_SECRET!);
 
 async function call(method: string, path: string, headers: Record<string, string>, payload?: unknown) {
-  const res = await realFetch(`${base}${path}`, {
+  const res = await fetch(`${base}${path}`, {
     method,
     headers: { "Content-Type": "application/json", ...headers },
     body: payload === undefined ? undefined : JSON.stringify(payload),
@@ -36,7 +44,7 @@ async function call(method: string, path: string, headers: Record<string, string
 }
 const admin = (method: string, path = "", role = "ADMIN") =>
   call(method, `/admin/training-runs${path}`, { Authorization: `Bearer ${token(role)}` });
-const job = (method: string, path: string, payload?: unknown, key = KEY) =>
+const job = (method: string, path: string, payload?: unknown, key = jobKey(path.split("/")[0])) =>
   call(method, `/training-runs/${path}`, { "x-training-api-key": key }, payload);
 
 let cellKeys: string[];
@@ -48,8 +56,7 @@ const result = (cells: [string, number][]) => ({
 });
 
 beforeAll(async () => {
-  process.env.GITHUB_TRAINING_TOKEN = "it-token";
-  process.env.TRAINING_API_KEY = KEY;
+  Object.assign(process.env, ECS_ENV);
   await prisma.riskModelRun.updateMany({ data: { isActive: false } });
   await prisma.trainingDataset.updateMany({ data: { isActive: false } });
   await prisma.trainingDataset.create({
@@ -83,12 +90,10 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  github = jest.fn(async () => new Response(null, { status: 204 }));
-  global.fetch = github as unknown as typeof fetch;
+  ecs = jest.spyOn(ECSClient.prototype, "send").mockImplementation(async () => ({ tasks: [{}], failures: [] }));
 });
 
 afterAll(async () => {
-  global.fetch = realFetch;
   server.close();
   await prisma.trainingDataset.delete({ where: { version: DATASET } });
   await prisma.riskModelRun.deleteMany({ where: { OR: [{ version: MAP }, { version: { startsWith: "train-" } }] } });
@@ -99,14 +104,26 @@ test("only admins start runs, and only the job key reads the data", async () => 
   expect((await admin("POST", "", "USER")).status).toBe(403);
   expect((await call("POST", "/admin/training-runs", {})).status).toBe(401);
   expect((await job("GET", `${randomUUID()}/data`, undefined, "wrong")).status).toBe(401);
-  expect(github).not.toHaveBeenCalled();
+  // Neither the server's own key nor the key of another run opens this one.
+  expect((await job("GET", `${randomUUID()}/data`, undefined, KEY)).status).toBe(401);
+  expect((await job("GET", `${randomUUID()}/data`, undefined, jobKey(randomUUID()))).status).toBe(401);
+  expect(ecs).not.toHaveBeenCalled();
 });
 
 test("train, receive the scores, then switch the map", async () => {
   const started = await admin("POST");
   expect(started.status).toBe(201);
   const id = started.body.data.id as string;
-  expect(JSON.parse(github.mock.calls[0][1].body)).toEqual({ ref: "main", inputs: { run_id: id } });
+  expect(ecs.mock.calls[0][0].input).toMatchObject({
+    cluster: "it-cluster",
+    taskDefinition: "it-task",
+    networkConfiguration: { awsvpcConfiguration: { subnets: ["subnet-1", "subnet-2"], securityGroups: ["sg-1"] } },
+    overrides: {
+      containerOverrides: [
+        { environment: [{ name: "RUN_ID", value: id }, { name: "TRAINING_API_KEY", value: jobKey(id) }] },
+      ],
+    },
+  });
   expect((await admin("POST")).status).toBe(409);
 
   const data = (await job("GET", `${id}/data`)).body.data;
@@ -142,7 +159,7 @@ test("a failed job, a failed start and a silent job all free the button", async 
   expect((await job("POST", `${first}/failure`, { error: "boom" })).status).toBe(200);
   expect((await admin("GET")).body.data.items[0]).toMatchObject({ status: "failed", error: "boom" });
 
-  github.mockResolvedValueOnce(new Response("no", { status: 401 }));
+  ecs.mockResolvedValueOnce({ tasks: [], failures: [{ reason: "RESOURCE:CPU" }] });
   const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
   expect((await admin("POST")).status).toBe(502);
   log.mockRestore();
@@ -153,8 +170,8 @@ test("a failed job, a failed start and a silent job all free the button", async 
   expect(await prisma.trainingRun.findUnique({ where: { id: silent } })).toMatchObject({ status: "failed" });
 });
 
-test("without a token the button is off", async () => {
-  delete process.env.GITHUB_TRAINING_TOKEN;
+test("without the AWS settings the button is off", async () => {
+  delete process.env.TRAINING_ECS_CLUSTER;
   expect((await admin("GET")).body.data.configured).toBe(false);
   expect((await admin("POST")).status).toBe(503);
 });

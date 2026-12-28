@@ -6,6 +6,7 @@ import hashlib
 import itertools
 import json
 import os
+import signal
 import sys
 import urllib.error
 import urllib.request
@@ -25,6 +26,7 @@ from xgboost import XGBClassifier
 warnings.filterwarnings("ignore")
 SEED = 42
 N_SEEDS = 10
+MAX_SECONDS = 20 * 60  # the API gives up on a run after 30 minutes
 
 
 def families():
@@ -148,18 +150,23 @@ def run():
                         "cells": score_cells(best, params, X, y, cells)})
 
 
+def give_up(*_):
+    raise TimeoutError(f"Training took longer than {MAX_SECONDS // 60} minutes")
+
+
 def main():
+    signal.signal(signal.SIGALRM, give_up)
+    signal.alarm(MAX_SECONDS)
     try:
         run()
     except Exception as error:
         message = f"{type(error).__name__}: {error}"[:500]
         print(message, file=sys.stderr)
+        signal.alarm(0)
         call_api("failure", {"error": message})
-        # Tells the workflow that its generic fallback report is not needed.
-        if "GITHUB_OUTPUT" in os.environ:
-            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                output.write("reported=true\n")
         return 1
+    finally:
+        signal.alarm(0)
     return 0
 
 

@@ -1,0 +1,39 @@
+name: Build Risk Training Image
+
+# The job itself runs on AWS Fargate, started by the admin "Train" button; this only publishes its image.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "main"
+    paths:
+      - "services/risk-training/**"
+      - ".github/workflows/risk-training.yml"
+
+permissions:
+  contents: read
+
+env:
+  DOCKER_IMAGE: uqtri/risk-training
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and test the image
+        run: |
+          docker build -f services/risk-training/Dockerfile -t "$DOCKER_IMAGE:latest" -t "$DOCKER_IMAGE:${GITHUB_SHA::7}" .
+          docker run --rm -v "$PWD/services/risk-training/test_train.py:/app/test_train.py:ro" "$DOCKER_IMAGE:latest" python -m unittest test_train
+
+      - name: Push the image
+        run: docker push --all-tags "$DOCKER_IMAGE"
