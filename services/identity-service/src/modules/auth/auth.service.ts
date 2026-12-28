@@ -43,6 +43,9 @@ const DEFAULT_ROLE_NAME = "USER";
 /** Self-service resends of the activation email per user per hour. */
 const MAX_ACTIVATION_RESENDS_PER_HOUR = 3;
 
+/** Password reset emails per user per hour. */
+const MAX_PASSWORD_RESETS_PER_HOUR = 3;
+
 const ACCOUNT_ACTIVATION_TTL_MS = (() => {
   const raw =
     process.env.ACCOUNT_ACTIVATION_TTL_MS ??
@@ -239,11 +242,20 @@ export class AuthService {
     return true;
   }
 
+  /** The token only ever leaves by email; the caller answers the same whether this is null or not. */
   async requestPasswordReset(
     request: RequestPasswordResetRequest,
-  ): Promise<string | null> {
+  ): Promise<{ userId: string; name: string; token: string } | null> {
     const user = await userRepository.findByEmail(request.email);
     if (!user) {
+      return null;
+    }
+    const recent = await authTokenRepository.countCreatedSince(
+      user.id,
+      AuthTokenType.PASSWORD_RESET,
+      new Date(Date.now() - 60 * 60 * 1000),
+    );
+    if (recent >= MAX_PASSWORD_RESETS_PER_HOUR) {
       return null;
     }
 
@@ -262,7 +274,7 @@ export class AuthService {
       expiresAt,
     });
 
-    return plainToken;
+    return { userId: user.id, name: user.name, token: plainToken };
   }
 
   async resetPassword(request: ResetPasswordRequest): Promise<boolean> {

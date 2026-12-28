@@ -10,6 +10,10 @@ import {
   buildAccountActivationUrl,
   enqueueAccountActivationEmail,
 } from "./account-activation-notify.client";
+import {
+  buildPasswordResetUrl,
+  enqueuePasswordResetEmail,
+} from "./password-reset-notify.client";
 import { GoogleOauthCallbackQuery } from "./auth.dto";
 import { googleOauthService } from "../oauth/google.service";
 import logger from "../../logger";
@@ -265,20 +269,26 @@ export class AuthController {
       }
 
       try {
-        const resetToken = await authService.requestPasswordReset(req.body);
-
-        if (!resetToken) {
-          return sendError(
-            res,
-            HTTP_STATUS.NOT_FOUND.withMessage("User not found"),
-          );
+        const issued = await authService.requestPasswordReset(req.body);
+        if (issued) {
+          // Not awaited: the response time must not show whether the account exists.
+          void enqueuePasswordResetEmail({
+            userId: issued.userId,
+            userName: issued.name,
+            resetUrl: buildPasswordResetUrl(issued.token),
+          }).catch((err) => {
+            console.error("Password reset email failed:", err);
+          });
         }
-
-        sendSuccess(res, HTTP_STATUS.OK, { resetToken });
       } catch (error) {
         console.error("Request password reset error:", error);
-        sendError(res, HTTP_STATUS.INTERNAL_SERVER_ERROR);
       }
+      sendSuccess(
+        res,
+        HTTP_STATUS.OK.withMessage(
+          "If this email has an account, a reset link is on its way",
+        ),
+      );
     },
   ];
 

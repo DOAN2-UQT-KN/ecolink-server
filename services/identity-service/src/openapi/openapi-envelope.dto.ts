@@ -37,10 +37,6 @@ export interface PermissionsEnumListData {
   permissions: string[];
 }
 
-export interface PasswordResetTokenData {
-  resetToken: string;
-}
-
 export interface MeUserData {
   user: CurrentUserResponse;
 }
