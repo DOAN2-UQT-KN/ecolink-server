@@ -40,10 +40,9 @@ export interface ResetPasswordRequest {
   newPassword: string;
 }
 
-export interface GoogleOauthCallbackQuery {
-  code?: string;
-  state?: string;
-  error?: string;
+export interface GoogleOauthCallbackRequest {
+  idToken: string;
+  nonce: string;
 }
 
 // Auth Response DTOs

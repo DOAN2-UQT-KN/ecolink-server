@@ -26,11 +26,11 @@ router.post("/sign-in", authController.login);
 router.get("/oauth/google", authController.googleAuthorize);
 
 /**
- * @route   GET /api/v1/auth/oauth/google/callback
- * @desc    Handle Google OAuth callback and sign in
+ * @route   POST /api/v1/auth/oauth/google/callback
+ * @desc    Sign in with the ID token Google returned to the browser
  * @access  Public
  */
-router.get("/oauth/google/callback", authController.googleCallback);
+router.post("/oauth/google/callback", authController.googleCallback);
 
 /**
  * @route   POST /api/v1/auth/refresh-token

@@ -1,74 +1,40 @@
+import { OAuth2Client, TokenPayload } from "google-auth-library";
 import { GoogleOauthConfig } from "./google-oauth.config";
 
-export interface GoogleTokenResponse {
-  access_token: string;
-  id_token?: string;
-  expires_in: number;
-  token_type: string;
-  scope?: string;
-  refresh_token?: string;
-}
-
-export interface GoogleUserInfo {
-  id: string;
-  email: string;
-  verified_email?: boolean;
-  name?: string;
-  picture?: string;
-}
-
+/**
+ * Google returns a signed ID token straight to the browser. It is checked with Google's
+ * public keys, so no client secret is needed.
+ */
 export class GoogleOauthClient {
+  private readonly verifier = new OAuth2Client();
+
   constructor(private readonly config: GoogleOauthConfig) {}
 
-  getAuthorizationUrl(state?: string): string {
+  getAuthorizationUrl(state: string): string {
     const url = new URL(this.config.authorizationEndpoint);
     url.searchParams.set("client_id", this.config.clientId);
     url.searchParams.set("redirect_uri", this.config.redirectUri);
-    url.searchParams.set("response_type", "code");
+    url.searchParams.set("response_type", "id_token");
     url.searchParams.set("scope", this.config.scope.join(" "));
-    url.searchParams.set("access_type", "offline");
-    url.searchParams.set("prompt", "consent");
-    if (state) {
-      url.searchParams.set("state", state);
-    }
+    url.searchParams.set("prompt", "select_account");
+    url.searchParams.set("state", state);
+    url.searchParams.set("nonce", state);
     return url.toString();
   }
 
-  async exchangeToken(code: string): Promise<GoogleTokenResponse> {
-    const body = new URLSearchParams({
-      code,
-      client_id: this.config.clientId,
-      client_secret: this.config.clientSecret,
-      redirect_uri: this.config.redirectUri,
-      grant_type: "authorization_code",
-    });
-
-    const response = await fetch(this.config.tokenEndpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: body.toString(),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Google token exchange failed with ${response.status}`);
+  async verifyIdToken(idToken: string, nonce: string): Promise<TokenPayload> {
+    // Without an audience the library would accept tokens issued to any other app.
+    if (!this.config.clientId) {
+      throw new Error("GOOGLE_OAUTH_CLIENT_ID is not set");
     }
-
-    return (await response.json()) as GoogleTokenResponse;
-  }
-
-  async getUserInfo(accessToken: string): Promise<GoogleUserInfo> {
-    const response = await fetch(this.config.userInfoEndpoint, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
+    const ticket = await this.verifier.verifyIdToken({
+      idToken,
+      audience: this.config.clientId,
     });
-
-    if (!response.ok) {
-      throw new Error(`Google user info failed with ${response.status}`);
+    const payload = ticket.getPayload();
+    if (!payload || payload.nonce !== nonce) {
+      throw new Error("Google ID token does not belong to this sign-in");
     }
-
-    return (await response.json()) as GoogleUserInfo;
+    return payload;
   }
 }

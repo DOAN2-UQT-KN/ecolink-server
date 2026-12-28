@@ -7,37 +7,25 @@ import { authTokenRepository } from "../auth/auth_token.repository";
 import { LoginResponse } from "../auth/auth.dto";
 import { roleRepository } from "../role/role.repository";
 import { userRepository } from "../user/user.repository";
-import {
-  GoogleOauthClient,
-  GoogleTokenResponse,
-} from "./google-oauth.client";
+import { GoogleOauthClient } from "./google-oauth.client";
 import { GoogleOauthClientFactory } from "./google-oauth.client.factory";
 import { OAuthService } from "./oauth.service";
 
-export class GoogleOauthService
-  implements OAuthService<GoogleTokenResponse, LoginResponse>
-{
+export class GoogleOauthService implements OAuthService<LoginResponse> {
   constructor(private readonly googleOauthClient: GoogleOauthClient) {}
 
-  getAuthorizationUrl(state?: string): string {
+  getAuthorizationUrl(state: string): string {
     return this.googleOauthClient.getAuthorizationUrl(state);
   }
 
-  exchangeToken(code: string): Promise<GoogleTokenResponse> {
-    return this.googleOauthClient.exchangeToken(code);
-  }
-
-  async handleCallback(code: string, _state?: string): Promise<LoginResponse> {
-    const tokenResult = await this.exchangeToken(code);
-    const profile = await this.googleOauthClient.getUserInfo(
-      tokenResult.access_token,
-    );
+  async handleCallback(idToken: string, nonce: string): Promise<LoginResponse> {
+    const profile = await this.googleOauthClient.verifyIdToken(idToken, nonce);
 
     if (!profile.email) {
       throw new Error("Google account email is required");
     }
     // Accounts are matched by email, so Google must have confirmed it.
-    if (!profile.verified_email) {
+    if (!profile.email_verified) {
       throw new Error("Google account email is not verified");
     }
 
