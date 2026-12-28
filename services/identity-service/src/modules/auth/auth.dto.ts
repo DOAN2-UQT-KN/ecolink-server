@@ -3,7 +3,6 @@ export interface SignupRequest {
   email: string;
   password: string;
   name: string;
-  roleId?: string; // Optional, defaults to a 'user' role
 }
 
 export interface LoginRequest {

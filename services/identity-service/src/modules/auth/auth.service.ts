@@ -73,14 +73,10 @@ export class AuthService {
       throw new Error("User with this email already exists");
     }
 
-    // Get Role ID
-    let roleId = request.roleId;
-    if (!roleId) {
-      const defaultRole = await roleRepository.findRoleByName("USER");
-      if (!defaultRole) {
-        throw new Error("You are missing role");
-      }
-      roleId = defaultRole.id;
+    // Sign-up always creates a normal user; only an admin can give another role.
+    const role = await roleRepository.findRoleByName("USER");
+    if (!role) {
+      throw new Error("You are missing role");
     }
     // Hash password
     const hashedPassword = await bcrypt.hash(request.password, 10);
@@ -92,7 +88,7 @@ export class AuthService {
       password: hashedPassword,
       avatar: null,
       bio: null,
-      role: { connect: { id: roleId } },
+      role: { connect: { id: role.id } },
       emailVerified: false,
       verificationToken: null,
     });

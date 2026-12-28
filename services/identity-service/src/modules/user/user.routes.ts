@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { userController } from './user.controller';
 import { authenticate } from '../../middleware/auth.middleware';
+import { requireSelfOrAdmin } from '../../middleware/require-self-or-admin.middleware';
 
 const router = Router();
 
@@ -34,16 +35,16 @@ router.put('/:id/ban', authenticate, userController.adminBanUser);
 
 /**
  * @route   PUT /api/v1/users/:id
- * @desc    Update user
- * @access  Private
+ * @desc    Update user; only an admin can change `roleId`
+ * @access  Private (the user or an admin)
  */
-router.put('/:id', authenticate, userController.updateUser);
+router.put('/:id', authenticate, requireSelfOrAdmin, userController.updateUser);
 
 /**
  * @route   DELETE /api/v1/users/:id
  * @desc    Soft delete user
- * @access  Private
+ * @access  Private (the user or an admin)
  */
-router.delete('/:id', authenticate, userController.deleteUser);
+router.delete('/:id', authenticate, requireSelfOrAdmin, userController.deleteUser);
 
 export default router;
