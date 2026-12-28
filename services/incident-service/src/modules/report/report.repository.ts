@@ -1,4 +1,4 @@
-import { PrismaClient, Prisma } from "@prisma/client";
+import { PrismaClient, Prisma, WasteType } from "@prisma/client";
 import prisma from "../../config/prisma.client";
 import { ReportEntity } from "./report.entity";
 import { ReportSearchWithScope } from "./report.dto";
@@ -11,6 +11,10 @@ export type ReportWithMediaFiles = Prisma.ReportGetPayload<{
     reportMediaFiles: { where: { deletedAt: null } };
   };
 }>;
+
+/** The filter's CSV ("household,construction") as waste types; a report matches when it has any of them. */
+const parseWasteTypes = (csv: string): WasteType[] =>
+  Object.values(WasteType).filter((type) => csv.toUpperCase().split(",").includes(type));
 
 export class ReportRepository {
   private prisma: PrismaClient;
@@ -139,7 +143,11 @@ export class ReportRepository {
     if (query.search) {
       where.OR = [
         { title: { contains: query.search, mode: "insensitive" } },
+        { titleVi: { contains: query.search, mode: "insensitive" } },
+        { titleEn: { contains: query.search, mode: "insensitive" } },
         { description: { contains: query.search, mode: "insensitive" } },
+        { descriptionVi: { contains: query.search, mode: "insensitive" } },
+        { descriptionEn: { contains: query.search, mode: "insensitive" } },
       ];
     }
 
@@ -155,7 +163,7 @@ export class ReportRepository {
 
     // Waste type filter
     if (query.wasteType) {
-      where.wasteType = query.wasteType;
+      where.wasteTypes = { hasSome: parseWasteTypes(query.wasteType) };
     }
 
     if (query.condition) {
@@ -222,7 +230,9 @@ export class ReportRepository {
 
     if (query.search) {
       conditions.push(
-        `(title ILIKE $${paramIndex} OR description ILIKE $${paramIndex})`,
+        `(${["title", "title_vi", "title_en", "description", "description_vi", "description_en"]
+          .map((column) => `${column} ILIKE $${paramIndex}`)
+          .join(" OR ")})`,
       );
       params.push(`%${query.search}%`);
       paramIndex++;
@@ -242,8 +252,8 @@ export class ReportRepository {
     }
 
     if (query.wasteType) {
-      conditions.push(`waste_type = $${paramIndex}`);
-      params.push(query.wasteType);
+      conditions.push(`waste_types::text[] && $${paramIndex}::text[]`);
+      params.push(parseWasteTypes(query.wasteType));
       paramIndex++;
     }
 

@@ -83,6 +83,26 @@ describe("[it] report submit gate (P02)", () => {
     }
   });
 
+  it("finds a report by any of its waste types and by its translated text", async () => {
+    const { report } = await reportService.createReport(
+      randomUUID(),
+      body({ titleEn: "Rubbish by the canal", wasteTypes: ["HOUSEHOLD", "CONSTRUCTION"] }),
+    );
+    const cases = [
+      [{ wasteType: "construction" }, 1],
+      [{ wasteType: "industrial,household" }, 1],
+      [{ wasteType: "hazardous" }, 0],
+      [{ search: "canal" }, 1],
+      [{ search: "beach" }, 0],
+    ] as const;
+    for (const [query, count] of cases) {
+      const ids = Array(count).fill(report.id);
+      expect((await reportRepository.search(query)).reports.map((r) => r.id)).toEqual(ids);
+      const near = await reportRepository.searchWithDistance(HCMC.latitude, HCMC.longitude, query);
+      expect(near.reports.map((r) => r.id)).toEqual(ids);
+    }
+  });
+
   it("creates a pending report and exactly one REPORT_SUBMITTED{attempt: 1}", async () => {
     const userId = randomUUID();
     const { report, replayed } = await reportService.createReport(userId, body());
