@@ -95,7 +95,7 @@ def test_campaign_is_created_and_sent_for_review(monkeypatch: pytest.MonkeyPatch
     assert body["shifts"] == [
         {"dayIndex": 0, "meetingPointIndex": 0, "minVolunteers": 20, "leaderUserId": "u1"}
     ]
-    assert body["description"] == "<p>Dòng một</p><p>Dòng &lt;hai&gt;</p>"
+    assert body["description"] == "Dòng một\nDòng <hai>"
     assert body["banner"] == "https://x/bg.jpg"
 
 
