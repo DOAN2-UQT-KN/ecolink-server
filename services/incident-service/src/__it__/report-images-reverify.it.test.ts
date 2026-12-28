@@ -1,7 +1,6 @@
 /**
  * Adding images to a report (specs/006, plan P10a) against real Postgres: a new verification
- * attempt instead of a reset, no stuck PENDING, live captures, and background jobs written in the
- * transaction (no direct enqueue).
+ * attempt instead of a reset, no stuck PENDING, live captures, and no image analysis job.
  */
 jest.mock("../modules/organization/identity-user.client", () => ({
   ...jest.requireActual("../modules/organization/identity-user.client"),
@@ -109,16 +108,11 @@ describe("[it] add images re-verifies (P10a)", () => {
     expect(live?.captureSource).toBe("LIVE");
   });
 
-  it("writes ANALYZE_REPORT for the new images with a background_jobs row of the same id", async () => {
+  it("writes no image analysis job for the new images", async () => {
     const { report, userId } = await seedReport(12, false);
     await reportService.addReportImages(report.id, userId, { images: [{ url: url("uploads/a") }, { url: url("uploads/b") }] });
 
-    const [job] = await prisma.outboxEvent.findMany({ where: { aggregateId: report.id, eventType: "ANALYZE_REPORT" } });
-    expect((job.payload as { reportMediaFileIds: string[] }).reportMediaFileIds).toHaveLength(2);
-    expect(await prisma.backgroundJob.findUnique({ where: { id: job.id } })).toMatchObject({
-      jobType: "ANALYZE_REPORT",
-      status: 12,
-    });
+    expect(await prisma.outboxEvent.count({ where: { aggregateId: report.id, eventType: "ANALYZE_REPORT" } })).toBe(0);
     expect(enqueueSpy).not.toHaveBeenCalled();
   });
 });
