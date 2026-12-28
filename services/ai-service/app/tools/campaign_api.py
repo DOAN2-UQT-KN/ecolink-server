@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import json
 import re
 from typing import Any
@@ -34,12 +33,6 @@ async def _list_my_organizations(_args: dict[str, Any], ctx: ToolContext) -> str
         },
         ensure_ascii=False,
     )
-
-
-def _to_html(text: str) -> str:
-    """The website shows the description as HTML."""
-    paragraphs = [p.strip() for p in text.split("\n") if p.strip()]
-    return "".join(f"<p>{html.escape(p, quote=False)}</p>" for p in paragraphs)
 
 
 def _days(raw: Any) -> list[dict[str, str]] | None:
@@ -97,7 +90,7 @@ async def _create_campaign(args: dict[str, Any], ctx: ToolContext) -> str:
     payload: dict[str, Any] = {
         "organizationId": organization_id,
         "title": str(args.get("title") or "").strip(),
-        "description": _to_html(str(args.get("description") or "")),
+        "description": str(args.get("description") or "").strip(),
         "contactName": str(args.get("contact_name") or "").strip(),
         "contactPhone": str(args.get("contact_phone") or "").strip(),
         "days": days,
