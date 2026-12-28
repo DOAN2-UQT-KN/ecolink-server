@@ -48,7 +48,7 @@ router.post("/update-password", authenticate, authController.updatePassword);
 
 /**
  * @route   POST /api/v1/auth/request-password-reset
- * @desc    Request password reset token
+ * @desc    Email a password reset link; same answer whether or not the email has an account
  * @access  Public
  */
 router.post("/request-password-reset", authController.requestPasswordReset);

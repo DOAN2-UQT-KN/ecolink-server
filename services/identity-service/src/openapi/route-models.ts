@@ -19,7 +19,7 @@ export const OPENAPI_ROUTE_MODELS: OpenapiRouteModels = {
   },
   "POST /api/v1/auth/request-password-reset": {
     requestBody: "RequestPasswordResetRequest",
-    responseData: "PasswordResetTokenData",
+    omitData: true,
   },
   "POST /api/v1/auth/reset-password": {
     requestBody: "ResetPasswordRequest",

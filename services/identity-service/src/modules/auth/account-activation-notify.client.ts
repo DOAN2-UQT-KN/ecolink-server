@@ -1,4 +1,4 @@
-function frontendBaseUrl(): string {
+export function frontendBaseUrl(): string {
   return (process.env.FRONTEND_APP_URL?.trim() || "http://localhost:3000").replace(
     /\/$/,
     "",
