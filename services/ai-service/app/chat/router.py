@@ -2,7 +2,7 @@ import re
 import uuid
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -168,6 +168,7 @@ async def list_messages(
 async def stream_message(
     conversation_id: uuid.UUID,
     body: StreamBody,
+    request: Request,
     auth: Annotated[AuthContext, Depends(get_auth_context)],
 ) -> StreamingResponse:
     text = body.content
@@ -180,6 +181,7 @@ async def stream_message(
 
     uid = uuid.UUID(auth.user_id)
     token = auth.access_token
+    forwarded_for = request.headers.get("x-forwarded-for")
 
     async def gen():
         async with SessionLocal() as stream_session:
@@ -191,6 +193,7 @@ async def stream_message(
                 text,
                 token,
                 media_ids if media_ids else None,
+                forwarded_for,
             ):
                 yield chunk
 

@@ -4,6 +4,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -98,6 +99,7 @@ async def stream_chat_turn(
     user_text: str,
     access_token: str,
     media_ids: Optional[list[str]] = None,
+    forwarded_for: Optional[str] = None,
 ) -> AsyncIterator[str]:
     conv = await repo.get_conversation_for_user(
         conversation_id, user_id, load_messages=False
@@ -126,7 +128,10 @@ async def stream_chat_turn(
         return
 
     rows = sorted(conv.messages, key=lambda m: m.created_at)
-    system_text = system_prompt_for_agent(agent_id)
+    now = datetime.now(timezone(timedelta(hours=7)))
+    system_text = (
+        f"{system_prompt_for_agent(agent_id)}\n\nToday is {now:%A %Y-%m-%d} in Vietnam."
+    )
     api_messages = await build_openai_messages_from_rows(
         system_text, rows, repo.session, user_id
     )
@@ -162,6 +167,7 @@ async def stream_chat_turn(
                 "chat_repo": repo,
                 "user_id": str(user_id),
                 "access_token": access_token,
+                "forwarded_for": forwarded_for,
             }
 
             for call in turn.tool_calls:

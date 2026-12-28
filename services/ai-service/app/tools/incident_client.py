@@ -29,6 +29,10 @@ async def incident_request_json(
 
     url = f"{incident_base_url()}{path}"
     headers = {"Authorization": f"Bearer {token}"}
+    # incident-service limits some calls per client address; without this every chat user
+    # would share the address of this service.
+    if forwarded_for := ctx.get("forwarded_for"):
+        headers["X-Forwarded-For"] = forwarded_for
     try:
         async with httpx.AsyncClient(timeout=45.0) as client:
             r = await client.request(
