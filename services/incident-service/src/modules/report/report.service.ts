@@ -417,15 +417,7 @@ export class ReportService {
         dedupKey: `${OutboxEventType.REPORT_SUBMITTED}:${createdReport.id}:1`,
       });
 
-      // AI analysis and translation ride the same transaction (FR-043), not a post-commit enqueue.
-      if (reportMediaFileIds.length > 0) {
-        await emitBackgroundJob(tx, {
-          jobType: ReportJobType.ANALYZE_REPORT,
-          payload: { reportId: createdReport.id, reportMediaFileIds },
-          aggregateId: createdReport.id,
-          dedupKey: `${ReportJobType.ANALYZE_REPORT}:${createdReport.id}:1`,
-        });
-      }
+      // Translation rides the same transaction (FR-043), not a post-commit enqueue.
       const translations = reportTranslationTargets({
         sourceTitle,
         sourceDescription,
@@ -1075,14 +1067,6 @@ export class ReportService {
           ),
         } as Prisma.InputJsonValue,
         dedupKey: `${OutboxEventType.REPORT_SUBMITTED}:${reportId}:${attempt}`,
-      });
-
-      const newIds = newFiles.map((f) => f.id);
-      await emitBackgroundJob(tx, {
-        jobType: ReportJobType.ANALYZE_REPORT,
-        payload: { reportId, reportMediaFileIds: newIds },
-        aggregateId: reportId,
-        dedupKey: `${ReportJobType.ANALYZE_REPORT}:${reportId}:${newIds.join(",")}`,
       });
     });
 

@@ -75,8 +75,8 @@ describe("[it] report submit gate (P02)", () => {
     expect(replayed).toBe(false);
     expect(report).toMatchObject({ status: 12, category: "WATERWAY", wasteTypes: ["HOUSEHOLD"], wasteType: "household" });
     const events = await prisma.outboxEvent.findMany({ where: { aggregateId: report.id }, orderBy: { createdAt: "asc" } });
-    // REPORT_SUBMITTED + the two background jobs, all written with the report (P10).
-    expect(events.map((e) => e.eventType).sort()).toEqual(["ANALYZE_REPORT", "REPORT_SUBMITTED", "TRANSLATE_TEXT"]);
+    // REPORT_SUBMITTED + the translation job, written with the report (P10).
+    expect(events.map((e) => e.eventType).sort()).toEqual(["REPORT_SUBMITTED", "TRANSLATE_TEXT"]);
     expect(events.find((e) => e.eventType === "REPORT_SUBMITTED")?.payload).toMatchObject({ reportId: report.id, attempt: 1 });
     for (const job of events.filter((e) => e.eventType !== "REPORT_SUBMITTED")) {
       expect(await prisma.backgroundJob.findUnique({ where: { id: job.id } })).toMatchObject({ jobType: job.eventType });
