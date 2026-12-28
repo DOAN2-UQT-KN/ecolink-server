@@ -26,6 +26,7 @@ import feedRoutes from "./modules/feed/feed.routes";
 import { errorHandler } from "./middleware/error.middleware";
 import {
   camelCaseRequestBody,
+  camelCaseRequestQuery,
   snakeCaseResponseBody,
 } from "./middleware/case-transform.middleware";
 import internalRoutes from "./internal/internal.routes";
@@ -80,6 +81,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(camelCaseRequestBody);
+app.use(camelCaseRequestQuery);
 app.use(snakeCaseResponseBody);
 
 // Health check endpoint
