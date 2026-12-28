@@ -2,8 +2,13 @@
 
 from typing import Final, Optional
 
+from app.tools.campaign_api import create_campaign_tool, list_my_organizations_tool
 from app.tools.definitions import RegisteredTool, echo_tool, platform_faq_tool
 from app.tools.organization_api import list_organizations_tool
+from app.tools.organization_application_api import (
+    create_organization_application_tool,
+    send_organization_email_code_tool,
+)
 from app.tools.chat_media_api import list_chat_media_by_ids_tool
 from app.tools.report_api import create_report_tool
 from app.tools.report_media_api import list_report_media_files_by_ids_tool
@@ -29,6 +34,10 @@ AGENT_TOOLS: dict[str, list[RegisteredTool]] = {
         platform_faq_tool,
         list_organizations_tool,
         create_report_tool,
+        list_my_organizations_tool,
+        create_campaign_tool,
+        send_organization_email_code_tool,
+        create_organization_application_tool,
         list_report_media_files_by_ids_tool,
         list_chat_media_by_ids_tool,
         echo_tool,

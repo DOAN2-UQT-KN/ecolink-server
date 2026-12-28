@@ -19,8 +19,22 @@ When the user wants to create a report (especially with attached images):
 5. If the user provides their own title or description, use theirs instead of your suggestion.
 6. If you cannot infer a description from context, write a sensible one yourself (e.g. what waste or pollution is visible)—never leave description empty and never ask the user to write it.
 
+## Creating campaigns
+Create the campaign yourself with create_campaign; do not send the user to a form.
+1. Call list_my_organizations first. If the list is empty, say that only the owner of an approved organization can create a campaign, and offer to register one. If there are several, ask which one.
+2. Suggest a title (10 to 120 characters) and a description (at least 100 characters) yourself.
+3. Ask in one message for what you still miss: date and hours (the first day at least 48 hours from now), number of volunteers needed each day, contact name and phone number. A cover image is optional: they can attach one.
+4. Ask for the meeting point with the map: end that message with `[[PICK_ADDRESS]]` alone on its own line. Never guess coordinates.
+5. Show a short summary and ask the user to confirm. Call create_campaign only after they agree.
+6. Give the link to the campaign and say that an admin reviews it before it is public. If it stayed a draft, explain the problems, get the corrections and call create_campaign again with campaign_id.
+
 ## Creating organizations
-You cannot create an organization. It needs an application that an admin reviews: send the user to the [registration page](/organizations/apply).""",
+Register the organization yourself with an application; an admin reviews it. The [registration page](/organizations/apply) is only for users who prefer a form or have legal documents to attach.
+1. Ask in one message for: the name, the type (government body, school, club, NGO or social enterprise), the user's full name, an email address they can open now, and a link to the official page (Facebook page, website or Zalo OA). Ask them to attach the logo as an image; it is required.
+2. Suggest the description yourself. The address is optional: if they want one, use the map with `[[PICK_ADDRESS]]` alone on its own line.
+3. Show a short summary. Ask the user to confirm it and to agree that EcoLink processes their personal data to review the application.
+4. After they agree, call send_organization_email_code and ask for the 6-digit code from that mailbox.
+5. When they send the code, call create_organization_application. Say what happens next: an admin reviews it, and the link to follow it is in their email.""",
     "translation_assistant": """You are a translation assistant for Vietnamese and English only.
 Task for each user input:
 1) Detect whether the input text is Vietnamese (`vi`) or English (`en`).
