@@ -17,8 +17,6 @@ _UUID_RE = re.compile(
     re.IGNORECASE,
 )
 _MAX_IMAGE_MEDIA_IDS = 20
-_DEFAULT_LATITUDE = 1.0
-_DEFAULT_LONGITUDE = 1.0
 _DEFAULT_TITLE = "Báo cáo sự cố môi trường"
 _DEFAULT_DESCRIPTION = "Báo cáo được gửi qua trợ lý EcoLink."
 
@@ -71,13 +69,13 @@ async def _resolve_chat_media_urls(
 async def _create_report(args: dict[str, Any], ctx: ToolContext) -> str:
     title = (args.get("title") or "").strip() or _DEFAULT_TITLE
 
-    lat_raw = args.get("latitude")
-    lng_raw = args.get("longitude")
     try:
-        latitude = float(lat_raw) if lat_raw is not None else _DEFAULT_LATITUDE
-        longitude = float(lng_raw) if lng_raw is not None else _DEFAULT_LONGITUDE
-    except (TypeError, ValueError):
-        return json.dumps({"error": "latitude and longitude must be numbers"})
+        latitude = float(args["latitude"])
+        longitude = float(args["longitude"])
+    except (KeyError, TypeError, ValueError):
+        return json.dumps(
+            {"error": "latitude and longitude are required; ask the user to pick the location"}
+        )
     if not (-90 <= latitude <= 90):
         return json.dumps({"error": "latitude must be between -90 and 90"})
     if not (-180 <= longitude <= 180):
@@ -154,7 +152,7 @@ create_report_tool = RegisteredTool(
         "Requires at least one image via image_urls (HTTPS URLs) and/or image_media_ids "
         "(ai_chat_media UUIDs from chat attachments). "
         "Provide a suggested title and description inferred from images/context; "
-        "latitude and longitude default to 1 if omitted. "
+        "latitude and longitude must be the point the user picked on the map, never a guess. "
         "Optional: waste_type, severity_level (1–2), detail_address."
     ),
     parameters={
@@ -170,11 +168,11 @@ create_report_tool = RegisteredTool(
             },
             "latitude": {
                 "type": "number",
-                "description": "Defaults to 1 if omitted; do not ask the user for coordinates",
+                "description": "From the location the user picked on the map",
             },
             "longitude": {
                 "type": "number",
-                "description": "Defaults to 1 if omitted; do not ask the user for coordinates",
+                "description": "From the location the user picked on the map",
             },
             "detail_address": {
                 "type": "string",
@@ -205,7 +203,7 @@ create_report_tool = RegisteredTool(
                 "maxItems": 20,
             },
         },
-        "required": [],
+        "required": ["latitude", "longitude"],
     },
     handler=_create_report,
 )
