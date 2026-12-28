@@ -161,6 +161,8 @@ export class UserController {
                 return sendError(res, HTTP_STATUS.VALIDATION_ERROR, { errors: errors.array() });
             }
 
+            if (req.body.roleId !== undefined && !requireAdmin(req, res)) return;
+
             try {
                 const user = await userService.updateUser(req.params.id, req.body);
                 sendSuccess(res, HTTP_STATUS.OK, { user });

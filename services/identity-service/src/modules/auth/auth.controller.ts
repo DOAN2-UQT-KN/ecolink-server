@@ -88,10 +88,6 @@ export class AuthController {
       .isLength({ min: 8 })
       .withMessage("Password must be at least 8 characters long"),
     body("name").notEmpty().trim().withMessage("Name is required"),
-    body("roleId")
-      .optional()
-      .isUUID("loose")
-      .withMessage("Role ID must be a valid UUID"),
 
     async (req: Request, res: Response): Promise<void> => {
       const errors = validationResult(req);
