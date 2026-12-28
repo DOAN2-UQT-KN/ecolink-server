@@ -20,3 +20,5 @@ process.env.REPORT_RATE_LIMIT_MAX = "5";
 // so a test that forgets to mock the dispatcher cannot reach a real queue.
 process.env.SQS_REPORT_ANALYSIS_QUEUE_URL ??= "http://localhost:9/000000000000/report-analysis";
 process.env.SQS_INCIDENT_TRANSLATION_QUEUE_URL ??= "http://localhost:9/000000000000/incident-translation";
+// The auth middleware refuses to load without it, and CI has no .env.
+process.env.JWT_SECRET ||= "it-jwt-secret";

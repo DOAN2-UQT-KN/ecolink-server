@@ -607,7 +607,8 @@ describe("the SOS list", () => {
 
   it("filters by type, by states (all), and by search on the title or the id", async () => {
     const s = await seed();
-    const title = `Nhặt rác ${randomUUID().slice(0, 8)}`;
+    // No digits: the title must not match a search for an SOS id.
+    const title = `Nhặt rác ${randomUUID().replace(/\d/g, "x").slice(0, 8)}`;
     await prisma.campaign.update({ where: { id: s.campaign.id }, data: { title } });
     const m = await sosService.create(manpower(s), { userId: s.V }, NOW);
     const hz = await sosService.create(hazard(s), { userId: s.V }, at(MIN));
