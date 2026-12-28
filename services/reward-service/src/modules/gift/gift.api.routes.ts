@@ -526,6 +526,8 @@ router.post(
   // Shown to users as XXXX XXX XXX; stored as digits only.
   body("phoneNumber")
     .isString()
+    .withMessage("phoneNumber must be a Vietnamese mobile number (10 digits starting with 0)")
+    .bail()
     .customSanitizer((v: string) => v.replace(/[\s.\-()]/g, ""))
     .matches(/^(0\d{9}|\+84\d{9})$/)
     .withMessage("phoneNumber must be a Vietnamese mobile number (10 digits starting with 0)"),
