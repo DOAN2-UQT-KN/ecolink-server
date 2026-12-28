@@ -36,6 +36,10 @@ export class GoogleOauthService
     if (!profile.email) {
       throw new Error("Google account email is required");
     }
+    // Accounts are matched by email, so Google must have confirmed it.
+    if (!profile.verified_email) {
+      throw new Error("Google account email is not verified");
+    }
 
     const email = profile.email.trim().toLowerCase();
     const fallbackName = email.split("@")[0];
@@ -55,7 +59,7 @@ export class GoogleOauthService
         avatar: profile.picture ?? null,
         bio: null,
         role: { connect: { id: defaultRole.id } },
-        emailVerified: Boolean(profile.verified_email),
+        emailVerified: true,
         verificationToken: null,
       });
     } else if (user.status === UserStatus.INACTIVE) {
@@ -64,7 +68,7 @@ export class GoogleOauthService
       // An org account must go through its activation link, not a Google sign-in that
       // happens to use the same contact address.
       throw new Error("ACCOUNT_PENDING_ACTIVATION");
-    } else if (!user.emailVerified && profile.verified_email) {
+    } else if (!user.emailVerified) {
       user = await userRepository.update(user.id, { emailVerified: true });
     }
 
