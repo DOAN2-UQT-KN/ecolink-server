@@ -14,7 +14,7 @@ import {
   buildPasswordResetUrl,
   enqueuePasswordResetEmail,
 } from "./password-reset-notify.client";
-import { GoogleOauthCallbackQuery } from "./auth.dto";
+import { GoogleOauthCallbackRequest } from "./auth.dto";
 import { googleOauthService } from "../oauth/google.service";
 import logger from "../../logger";
 
@@ -23,8 +23,13 @@ export class AuthController {
 
   googleAuthorize = async (req: Request, res: Response): Promise<void> => {
     try {
-      const state =
-        typeof req.query.state === "string" ? req.query.state : undefined;
+      const { state } = req.query;
+      if (typeof state !== "string" || !state) {
+        return sendError(
+          res,
+          HTTP_STATUS.BAD_REQUEST.withMessage("state is required"),
+        );
+      }
       const authorizationUrl = googleOauthService.getAuthorizationUrl(state);
       sendSuccess(res, HTTP_STATUS.OK, { authorizationUrl });
     } catch (error) {
@@ -35,23 +40,15 @@ export class AuthController {
 
   googleCallback = async (req: Request, res: Response): Promise<void> => {
     try {
-      const { code, error } = req.query as GoogleOauthCallbackQuery;
-      if (error) {
+      const { idToken, nonce } = (req.body ?? {}) as Partial<GoogleOauthCallbackRequest>;
+      if (typeof idToken !== "string" || typeof nonce !== "string" || !idToken || !nonce) {
         return sendError(
           res,
-          HTTP_STATUS.BAD_REQUEST.withMessage(
-            typeof error === "string" ? error : "google_oauth_failed",
-          ),
-        );
-      }
-      if (!code) {
-        return sendError(
-          res,
-          HTTP_STATUS.BAD_REQUEST.withMessage("no_code"),
+          HTTP_STATUS.BAD_REQUEST.withMessage("idToken and nonce are required"),
         );
       }
 
-      const result = await googleOauthService.handleCallback(code);
+      const result = await googleOauthService.handleCallback(idToken, nonce);
       const isProduction = process.env.NODE_ENV === "production";
 
       res.cookie("accessToken", result.accessToken, {

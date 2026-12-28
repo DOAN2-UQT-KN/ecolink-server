@@ -1,5 +1,4 @@
-export interface OAuthService<TTokenResult, TCallbackResult> {
-  getAuthorizationUrl(state?: string): string;
-  exchangeToken(code: string): Promise<TTokenResult>;
-  handleCallback(code: string, state?: string): Promise<TCallbackResult>;
+export interface OAuthService<TCallbackResult> {
+  getAuthorizationUrl(state: string): string;
+  handleCallback(idToken: string, nonce: string): Promise<TCallbackResult>;
 }
