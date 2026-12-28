@@ -37,3 +37,12 @@ def test_report_uses_the_picked_location(sent: list[dict[str, Any]]) -> None:
     asyncio.run(report_api.create_report_tool.handler(args, {}))
     assert (sent[0]["latitude"], sent[0]["longitude"]) == (10.8231, 106.6297)
     assert sent[0]["detailAddress"] == "Quận 12"
+
+
+@pytest.mark.parametrize("level,accepted", [(1, True), (5, True), (0, False), (6, False)])
+def test_severity_uses_the_same_scale_as_the_website(
+    level: int, accepted: bool, sent: list[dict[str, Any]]
+) -> None:
+    args = {**PHOTO, "latitude": 10.8, "longitude": 106.6, "severity_level": level}
+    asyncio.run(report_api.create_report_tool.handler(args, {}))
+    assert [c["severityLevel"] for c in sent] == ([level] if accepted else [])
