@@ -1,0 +1,53 @@
+name: Train risk model
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Training run id, created by incident-service"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      API_URL: ${{ vars.TRAINING_API_URL || 'https://api.ecolink.id.vn' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/risk-training/requirements.txt
+
+      - name: Install requirements
+        run: pip install -r services/risk-training/requirements.txt
+
+      - name: Train and post the result
+        id: train
+        env:
+          TRAINING_API_KEY: ${{ secrets.TRAINING_API_KEY }}
+        run: python services/risk-training/train.py
+
+      # cancelled() covers the job timeout; "reported" keeps the script's own, more precise message.
+      - name: Report failure
+        if: (failure() || cancelled()) && steps.train.outputs.reported != 'true'
+        env:
+          TRAINING_API_KEY: ${{ secrets.TRAINING_API_KEY }}
+          JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl --fail --silent --show-error --max-time 30 \
+            -H "x-training-api-key: $TRAINING_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"error\":\"Training job stopped before it could report, see $JOB_URL\"}" \
+            "$API_URL/api/v1/training-runs/$RUN_ID/failure"
