@@ -1,0 +1,13 @@
+{
+  "collectedAt": "2026-12-01",
+  "queries": 20626,
+  "articles": 2029,
+  "rawRows": 12575,
+  "geocodedRows": 8087,
+  "rounds": [
+    { "name": "Round 1: fixed phrases", "points": 935 },
+    { "name": "Round 2: queries by topic", "points": 1241 },
+    { "name": "Rounds 3-4: new angles, by district", "points": 1651 },
+    { "name": "Round 5: wards and communes of 14 large provinces", "points": 1786 }
+  ]
+}

@@ -288,6 +288,13 @@ app.use(
 );
 
 app.use(
+  "/api/v1/admin/training-data",
+  gatewayProxy(INCIDENT_SERVICE_URL, {
+    proxyReqPathResolver: (req) => `/api/v1/admin/training-data${req.url}`,
+  }),
+);
+
+app.use(
   "/api/v1/admin/media",
   gatewayProxy(INCIDENT_SERVICE_URL, {
     proxyReqPathResolver: (req) => `/api/v1/admin/media${req.url}`,

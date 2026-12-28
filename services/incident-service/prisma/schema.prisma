@@ -2060,3 +2060,78 @@ model CampaignAreaSuggestion {
   @@id([campaignId, cellKey])
   @@map("campaign_area_suggestions")
 }
+
+/// One version of the dumpsite-risk training data, imported by scripts/training-data/import.ts.
+model TrainingDataset {
+  /// Free label given at import, e.g. "vn-2026-12-01".
+  version     String   @id @db.VarChar(40)
+  collectedAt DateTime @map("collected_at") @db.Date
+  /// Counts of the steps whose rows are not stored (queries, articles, raw rows) and of each search round.
+  stats       Json
+  /// The dataset the app shows; at most one row is true.
+  isActive    Boolean  @default(false) @map("is_active")
+  importedAt  DateTime @default(now()) @map("imported_at")
+
+  points  TrainingPoint[]
+  results TrainingResult[]
+
+  @@map("training_datasets")
+}
+
+/// A collected waste location after cleaning and merging (100 m), with the article it came from.
+model TrainingPoint {
+  version       String  @db.VarChar(40)
+  pointId       Int     @map("point_id")
+  source        String  @db.VarChar(20)
+  province      String  @db.VarChar(60)
+  /// dump | canal | collection_point | construction_waste
+  siteType      String  @map("site_type") @db.VarChar(30)
+  name          String?
+  lat           Float
+  lng           Float
+  geocodeStatus String  @map("geocode_status") @db.VarChar(20)
+  needsReview   Boolean @map("needs_review")
+  sourceUrl     String? @map("source_url")
+
+  dataset TrainingDataset  @relation(fields: [version], references: [version], onDelete: Cascade)
+  samples TrainingSample[]
+
+  @@id([version, pointId])
+  @@map("training_points")
+}
+
+/// A row the model learns from: a dump (label 1) or the background point paired with it (label 0).
+model TrainingSample {
+  version  String @db.VarChar(40)
+  /// The dump itself, or for a background point the dump it is paired with.
+  pointId  Int    @map("point_id")
+  label    Int    @db.SmallInt
+  lat      Float
+  lng      Float
+  /// train | val | test, assigned by 10 km block so neighbours never sit in two parts.
+  split    String @db.VarChar(5)
+  block10k String @map("block_10k") @db.VarChar(20)
+  features Json
+
+  point TrainingPoint @relation(fields: [version, pointId], references: [version, pointId], onDelete: Cascade)
+
+  @@id([version, pointId, label])
+  @@map("training_samples")
+}
+
+/// Score of one model on one random split of the data.
+model TrainingResult {
+  version    String @db.VarChar(40)
+  /// random | matched (background points equally close to a main road, the fair test)
+  background String @db.VarChar(10)
+  model      String @db.VarChar(30)
+  seed       Int
+  params     String
+  aucVal     Float  @map("auc_val")
+  aucTest    Float  @map("auc_test")
+
+  dataset TrainingDataset @relation(fields: [version], references: [version], onDelete: Cascade)
+
+  @@id([version, background, model, seed])
+  @@map("training_results")
+}
