@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import jwt, { Secret, SignOptions } from 'jsonwebtoken';
 import type { StringValue } from 'ms';
 
@@ -29,6 +30,8 @@ export const generateTokens = (payload: TokenPayload): TokenPair => {
 
     const refreshTokenOptions: SignOptions = {
         expiresIn: JWT_REFRESH_EXPIRES_IN,
+        // Two sign-ins in the same second would otherwise produce the same token.
+        jwtid: randomUUID(),
     };
 
     const accessToken = jwt.sign(payload, JWT_SECRET, accessTokenOptions);
