@@ -1,4 +1,4 @@
-"""Shared HTTP client for incident-service (JWT from tool context)."""
+"""Shared HTTP client for incident-service and reward-service (JWT from tool context)."""
 
 from __future__ import annotations
 
@@ -22,12 +22,13 @@ async def incident_request_json(
     *,
     json_body: Optional[dict[str, Any]] = None,
     params: Optional[list[tuple[str, str]]] = None,
+    base_url: Optional[str] = None,
 ) -> str:
     token = ctx.get("access_token")
     if not token or not isinstance(token, str):
         return json.dumps({"error": "Missing access_token for API call"})
 
-    url = f"{incident_base_url()}{path}"
+    url = f"{(base_url or incident_base_url()).rstrip('/')}{path}"
     headers = {"Authorization": f"Bearer {token}"}
     # incident-service limits some calls per client address; without this every chat user
     # would share the address of this service.

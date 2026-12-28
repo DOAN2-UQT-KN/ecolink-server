@@ -4,6 +4,7 @@ from typing import Final, Optional
 
 from app.tools.campaign_api import create_campaign_tool, list_my_organizations_tool
 from app.tools.definitions import RegisteredTool, echo_tool, platform_faq_tool
+from app.tools.lookup_api import find_campaigns_tool, get_my_points_and_gifts_tool
 from app.tools.organization_api import list_organizations_tool
 from app.tools.organization_application_api import (
     create_organization_application_tool,
@@ -33,6 +34,8 @@ AGENT_TOOLS: dict[str, list[RegisteredTool]] = {
     "ecolink_assistant": [
         platform_faq_tool,
         list_organizations_tool,
+        find_campaigns_tool,
+        get_my_points_and_gifts_tool,
         create_report_tool,
         list_my_organizations_tool,
         create_campaign_tool,
