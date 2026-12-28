@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { createGenerator } from "ts-json-schema-generator";
+import { createGenerator, type SchemaGenerator } from "ts-json-schema-generator";
 
 export type OpenapiRouteModel = {
   /** TypeScript `export interface` name for JSON request body */
@@ -97,31 +97,45 @@ export function rewriteRefsToOpenapiComponents(node: unknown): void {
   }
 }
 
-function createRawSchema(
+/**
+ * Creating a generator compiles a TypeScript program, which is slow, so types from the same file
+ * share one. Files are handled one at a time to keep a single program in memory.
+ */
+function createRawSchemas(
   projectRoot: string,
   tsconfigPath: string,
-  typeName: string,
-  typeFileHint: string | undefined,
-): Record<string, unknown> | null {
-  try {
-    const srcPath = path.join(projectRoot, "src");
-    const generator = createGenerator({
-      path: typeFileHint ?? srcPath,
-      tsconfig: tsconfigPath,
-      type: typeName,
-      skipTypeCheck: true,
-      topRef: false,
-    });
-    const raw = generator.createSchema(typeName) as Record<string, unknown>;
-    stripJsonSchemaMeta(raw);
-    return raw;
-  } catch (e) {
-    console.warn(
-      `[express-swagger] Could not generate schema for "${typeName}":`,
-      e instanceof Error ? e.message : e,
-    );
-    return null;
+  typeNames: Iterable<string>,
+  typeLocations: Map<string, string>,
+): Map<string, Record<string, unknown>> {
+  const namesByPath = new Map<string, string[]>();
+  for (const name of typeNames) {
+    const sourcePath = typeLocations.get(name) ?? path.join(projectRoot, "src");
+    namesByPath.set(sourcePath, [...(namesByPath.get(sourcePath) ?? []), name]);
   }
+
+  const schemas = new Map<string, Record<string, unknown>>();
+  for (const [sourcePath, names] of namesByPath) {
+    let generator: SchemaGenerator | undefined;
+    for (const typeName of names) {
+      try {
+        generator ??= createGenerator({
+          path: sourcePath,
+          tsconfig: tsconfigPath,
+          skipTypeCheck: true,
+          topRef: false,
+        });
+        const raw = generator.createSchema(typeName) as Record<string, unknown>;
+        stripJsonSchemaMeta(raw);
+        schemas.set(typeName, raw);
+      } catch (e) {
+        console.warn(
+          `[express-swagger] Could not generate schema for "${typeName}":`,
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
+  }
+  return schemas;
 }
 
 export function generateJsonSchemaForType(
@@ -153,9 +167,15 @@ export function generateAllComponentSchemas(
   const out: Record<string, Record<string, unknown>> = {};
   const extractedDefs: Record<string, Record<string, unknown>> = {};
 
+  const rawSchemas = createRawSchemas(
+    projectRoot,
+    tsconfigPath,
+    typeNames,
+    typeLocations,
+  );
+
   for (const name of typeNames) {
-    const hint = typeLocations.get(name);
-    const raw = createRawSchema(projectRoot, tsconfigPath, name, hint);
+    const raw = rawSchemas.get(name);
     if (!raw) continue;
 
     const defs = extractDefinitions(raw);
